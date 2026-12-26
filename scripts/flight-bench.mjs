@@ -1,4 +1,6 @@
 import {sunmarket} from '../src/native/sunmarket.js'
+import {districtArt} from '../src/native/district-art.js'
+import {districts} from '../src/native/basin-districts.js'
 // Deterministic pilot runs with the shipping colliders, canoe lanes, skinned
 // wing positions and actual chase lens. No browser timing assumptions.
 import fs from 'node:fs'
@@ -48,6 +50,11 @@ export function course({cast=false}={}){
   pack.shoreline=true
   sunmarket(pack,market.buffer.slice(market.byteOffset,market.byteOffset+market.byteLength),0,0,true)
   landscape(pack,gunzipSync(fs.readFileSync('public/art/valley.bin.gz')))
+  // The surveyed mast placements supply both the art and the collisions.
+  for(const file of districts){
+    const bank=gunzipSync(fs.readFileSync('public/'+file))
+    districtArt(pack,bank.buffer.slice(bank.byteOffset,bank.byteOffset+bank.byteLength),0,0)
+  }
   const ground=heights(),scene=instances(pack)
   const city=buildIsland(scene,ground)
   if(cast){

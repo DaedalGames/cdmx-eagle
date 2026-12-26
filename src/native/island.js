@@ -131,7 +131,7 @@ export function buildIsland(scene,ground){
   city.stock=scene.stock
   lakeside(scene,city,ground)
   fitGalleries(ground)
-  landColours(ground)
+  landColours(ground,pack.extensionDraws)
   additionalSurfaces(ground.cover)
   // Offerings on the corners of the existing plinths. Append to the end
   // of the list so household and cookshop effects retain their own seeds.
