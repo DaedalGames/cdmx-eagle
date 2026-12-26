@@ -53,10 +53,8 @@ import {rainSpeed} from './projectors.js'
 import river from './shaders/thames.wgsl?raw'
 import {windProjection} from './wave-trains.js'
 import ao from '../../native/shaders/contact.wgsl?raw'
-import reconstruction from '../../native/shaders/temporal.wgsl?raw'
+import {harbourFilm} from '../../native/harbour-film.js'
 import contact from '../../native/shaders/contact-vis.wgsl?raw'
-import bindFilm from '../../native/shaders/filmbind.wgsl?raw'
-import plume from '../../native/shaders/plume.wgsl?raw'
 import temporal from './shaders/river-print.wgsl?raw'
 import roadway from './shaders/cartglass.wgsl?raw'
 import pavement from './shaders/wet-stone.wgsl?raw'
@@ -104,7 +102,7 @@ function surveyPrograms(clip=false){
       holly+river.replace('/* WIND_MOMENTS */',windProjection())+spectrum+
       rain.replace('/* RAIN_VECTOR */','vec3f('+rainSpeed.join(',')+')')],
     ['Horizon contacts',header+ao],
-    ['Optical history',header+stoneWalk+bindFilm+contact+reconstruction+plume+pavement+temporal],
+    ['Optical history',header+stoneWalk+harbourFilm+pavement+temporal],
     ['Emulsion',header+print+display+scattered],
     ...atmospherePrograms(header,select),
   ]

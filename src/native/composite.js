@@ -5,10 +5,7 @@ import interfaceCode from './shaders/coating.wgsl?raw'
 import nearbyCode from './shaders/nearby.wgsl?raw'
 import reuseCode from './shaders/reuse.wgsl?raw'
 import contactCode from './shaders/contact.wgsl?raw'
-import reconstruction from './shaders/temporal.wgsl?raw'
-import contact from './shaders/contact-vis.wgsl?raw'
-import bindFilm from './shaders/filmbind.wgsl?raw'
-import plume from './shaders/plume.wgsl?raw'
+import {harbourFilm} from './harbour-film.js'
 import day from './shaders/day-resolve.wgsl?raw'
 import skyline from './shaders/lake-air.wgsl?raw'
 import filmCode from './shaders/film.wgsl?raw'
@@ -59,7 +56,7 @@ export async function cinema(gpu,globals,frameCode,pipeline,timers,sceneReady,re
   const [surface,contact,resolve,finish,integrate,enclosed,expose,reduce,spread,nearby,reuseLight,edge8,edge32,brush]=await Promise.all([
     effect('Reflected radiance',optical,interfaceCode,'glaze','rgba16float'),
     effect('Contact visibility',ao,contactCode,'contact','rg16float'),
-    effect('Temporal reconstruction',temporal,bindFilm+contact+reconstruction+plume+skyline+day,'resolve','rgba16float'),
+    effect('Temporal reconstruction',temporal,harbourFilm+skyline+day,'resolve','rgba16float'),
     effect('Response',post,filmCode,'finish',gpu.format),
     calculate('Airlight',fog,airProgram,'integrateAir'),
     calculate('Visible air',fog,airProgram,'integrateAir',{hiddenAir:1}),
