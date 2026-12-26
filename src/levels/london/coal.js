@@ -18,6 +18,7 @@ import draught from './shaders/draught.wgsl?raw'
 import thermal from '../../native/shaders/copalli.wgsl?raw'
 import weather from '../../native/shaders/weather.wgsl?raw'
 import atmosphere from './shaders/airlight.wgsl?raw'
+import phase from '../../native/shaders/phase.wgsl?raw'
 import lampField from './shaders/lamp-field.wgsl?raw'
 import lowerLayer from './shaders/solar-veil.wgsl?raw'
 import {upperSky,bankScale,stormBank} from './skybank.js'
@@ -56,9 +57,7 @@ export function atmospherePrograms(header,select){
     .replace('let lag=(1.+.48*h/rise)*h/rate;','let lag=h/rate;')
     .replace('(.097+2.77*cloud)','(.453+1.62*cloud)')
     .replace('*.319+wave.xz*1.09+pulse*.357','*.237+wave.xz*.91+pulse*.331')
-  const light=select(atmosphere,'@group(1) @binding(1)','@group(1) @binding(5)')
-    .replace('streetLight:texture_depth_2d;', 'streetLight:texture_depth_2d_array;')+
-    select(atmosphere,'fn scattering','@group(1) @binding(7)')
+  const light=atmosphere+phase
   const columns=column+`
 fn shedGas(p:vec3f)->f32{
   if(f.booking.z<=0.){return 1.;}

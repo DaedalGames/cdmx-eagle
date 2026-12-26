@@ -11,17 +11,8 @@
 @group(0) @binding(11) var crossedLight:texture_2d<f32>;
 @group(0) @binding(12) var<storage,read> oil:array<vec4f>;
 
-// Integrate the stratified Cycles air in world metres. Transmission to the
-// angled sun and transmission into the lens have different path lengths.
-fn density(y:f32)->f32 {return .00158*exp(-y/72.);}
-fn thickness(d:f32,y:f32,alt:f32)->f32 {
-  let s=d*alt/72.;
-  if(abs(s)<.01){return d*density(y)*(1.-.5*s);}
-  return (density(y)-density(y+d*alt))*(72./alt);
-}
-fn above(y:f32)->f32 {
-  return exp(-max(0.,(density(y)-density(269.))*(72./f.light.y)));
-}
+@group(0) @binding(13) var medium:texture_3d<f32>;
+
 fn sky(d:vec3f)->vec3f {
   let uv=vec2f(.5-atan2(-d.z,d.x)*.5*INV_PI,.5-asin(clamp(d.y,-1.,1.))*INV_PI);
   let bg=textureSampleLevel(dome,skySampler,uv,0.).rgb*f.clock.w;
@@ -30,11 +21,6 @@ fn sky(d:vec3f)->vec3f {
   let corona=vec3f(1.,.734,.387)*(.37*pow(ca,69.)+.68*pow(ca,347.)+2.1*pow(ca,2436.)+disc*62.);
   return bg+corona;
 }
-fn uvz(p:vec3f,idx:u32)->vec3f {
-  let h=f.sunView[idx]*vec4f(p,1.);
-  return vec3f(h.xy*vec2f(.5,-.5)+.5,h.z);
-}
-fn border(uv:vec2f)->f32{return max(abs(uv.x-.5),abs(uv.y-.5));}
 fn pcf(t:texture_depth_2d,h:vec3f,r:f32)->f32 {
   let a=textureSampleCompareLevel(t,smp,h.xy+vec2f(.37,-.92)*r,h.z);
   let b=textureSampleCompareLevel(t,smp,h.xy+vec2f(-.88,.26)*r,h.z);
@@ -57,13 +43,6 @@ fn sunlight(p:vec3f,n:vec3f,d:f32)->f32 {
   let e=uvz(p+orientation*.00374+f.light.xyz*.00173,2u);
   if(border(e.xy)<.499&&e.z>0.&&e.z<1.){v*=pcf(wingMap,e,.00082);}
   return v;
-}
-fn airSun(p:vec3f)->f32 {
-  let a=uvz(p,0u);
-  if(border(a.xy)<.495){return textureSampleCompareLevel(nearMap,smp,a.xy,a.z);}
-  let b=uvz(p,1u);
-  if(border(b.xy)<.495){return textureSampleCompareLevel(farMap,smp,b.xy,b.z);}
-  return .78;
 }
 fn visibility(p:vec3f,n:vec3f,uv:vec2f,depthM:f32,seed:f32)->f32 {
   var axis=vec2f(cos(seed*6.283),sin(seed*6.283));
@@ -173,34 +152,23 @@ fn material(p:vec3f,d:f32,view:vec3f,uv:vec2f,ij:vec2i,seed:f32)->vec3f {
   }
   return rgb;
 }
-fn haze(c:vec3f,d:f32,view:vec3f,seed:f32)->vec3f {
-  let ca=dot(f.light.xyz,view);
-  let g=.56;
-  let phase=(1.-g*g)*.25*INV_PI*pow(max(.001,1.+g*g-2.*g*ca),-1.5);
-  // Stop at the edge of the air volume. Avoid an artificial dark band when
-  // the sight line crosses the horizon or an object runs out of depth.
+fn haze(c:vec3f,d:f32,view:vec3f,uv:vec2f)->vec3f {
   let va=(vec3f(-2140.,-35.,-1900.)-f.eye.xyz)/(view+vec3f(1e-10));
   let vb=(vec3f(2060.,269.,1900.)-f.eye.xyz)/(view+vec3f(1e-10));
   let span=max(va,vb);
   let dist=min(d,max(.0,min(span.x,min(span.y,span.z))));
-  let tau=thickness(dist,f.eye.y,view.y);
-  let light=exp(-tau);
-  let lengthM=min(dist,164.);
-  let step=lengthM/16.;
-  var beam=0.;
-  for(var j=0;j<16;j++){
-    let s=(f32(j)+seed)*step;
-    let p=f.eye.xyz+view*s;
-    beam+=airSun(p);
+  let integrated=textureSampleLevel(medium,skySampler,vec3f(uv,airSlice(dist)),0.);
+  var far=c;
+  let stop=airDistance(1.-.5/f32(textureDimensions(medium).z));
+  if(dist>stop){
+    let entry=f.eye.y+stop*view.y;
+    let optical=thickness(dist-stop,entry,view.y);
+    let open=.74+.26*smoothstep(.017,.18,view.y);
+    let sun=f.light.w*f.sunlight.rgb*scattering(dot(f.light.xyz,view),.56);
+    let source=hazeTone*(skyReturn+sun*(above(entry+.37*min(dist-stop,648.)*view.y)*open));
+    far=mix(source,c,exp(-optical));
   }
-  let near=beam*.0625;
-  let open=select(.74,1.,view.y>.09);
-  let local=1.-exp(-thickness(lengthM,f.eye.y,view.y));
-  let lit=local*near+open*max(0.,1.-light-local);
-  let hue=vec3f(.89,.91,.94);
-  let sun=f.light.w*f.sunlight.rgb*(phase*lit*above(f.eye.y+.37*min(dist,770.)*view.y));
-  let scatter=vec3f(.285,.319,.375)*(1.-light);
-  return c*light+hue*(scatter+sun);
+  return integrated.xyz+integrated.w*far;
 }
 @fragment fn expose(i:FS)->@location(0) vec4f {
   let ij=vec2i(i.pixel.xy);
@@ -209,7 +177,7 @@ fn haze(c:vec3f,d:f32,view:vec3f,seed:f32)->vec3f {
   let delta=p-f.eye.xyz;
   let d=length(delta);let direction=unit(delta);
   let seed=noise12(i.pixel.xy+f.clock.y*5.31);
-  if(z<.000001){return vec4f(haze(sky(direction),6000.,direction,seed),5999.);}
+  if(z<.000001){return vec4f(haze(sky(direction),6000.,direction,i.uv),5999.);}
   let c=material(p,d,-direction,i.uv,ij,seed);
-  return vec4f(haze(c,d,direction,seed),d);
+  return vec4f(haze(c,d,direction,i.uv),d);
 }

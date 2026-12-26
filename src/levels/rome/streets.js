@@ -5,6 +5,11 @@ import {profiler} from '../../native/device.js'
 import {furnaceSize,integrateInterface} from '../../native/furnace.js'
 import reflectance from '../../native/shaders/reflectance.wgsl?raw'
 import dielectric from '../../native/shaders/dielectric.wgsl?raw'
+import phase from '../../native/shaders/phase.wgsl?raw'
+import limits from '../../native/shaders/air-limit.wgsl?raw'
+import stratum from './stratum.wgsl?raw'
+import airCode from './morning.wgsl?raw'
+import {footprints,streetWidth} from './footpaths.js'
 import {production} from './people.js'
 import {materialLibrary} from './stock.js'
 import common from './frame.wgsl?raw'
@@ -35,14 +40,22 @@ export async function streetPasses(g,stock,decode) {
   const {device,context,buffer,tex,shader,group,layout,pipelineLayout,info,format}=g
   const timing=profiler(g)
   const {guide,city,bird,light:key}=stock
-  const [geom,illum,post,art]=await Promise.all([
-    shader('Form and shadow',common+shapes),shader('Morning light',common+reflectance+dielectric+light),
-    shader('Lens and exposure',common+film),materialLibrary(g,stock,decode)
+  const [geom,illum,post,art,airModule]=await Promise.all([
+    shader('Form and shadow',common+shapes),shader('Morning light',common+stratum+phase+reflectance+dielectric+light),
+    shader('Lens and exposure',common+film),materialLibrary(g,stock,decode),
+    shader('Dust in the portico',common+stratum+phase+limits+airCode)
   ])
   const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,U=GPUBufferUsage
   const uniform=[V|F,'uniform'],ro=[V,'read-only-storage'],flt=[F,'float'],depthRead=[F,'depth'],linear=[F,'filtering']
   const rigLayout=layout('Shared rig',[uniform,ro,ro,[F,'float',{viewDimension:'2d-array'}],[F,'float',{viewDimension:'2d-array'}],linear,ro,ro,ro,flt])
-  const litLayout=layout('Surface and air',[uniform,flt,flt,flt,depthRead,depthRead,depthRead,depthRead,[F,'comparison'],flt,linear,flt,[F,'read-only-storage']])
+  const litLayout=layout('Surface and air',[uniform,flt,flt,flt,depthRead,depthRead,depthRead,depthRead,[F,'comparison'],flt,linear,flt,[F,'read-only-storage'],[F,'float',{viewDimension:'3d'}]])
+  const C=GPUShaderStage.COMPUTE
+  const airLayout=layout('Street atmosphere',[[C,'uniform'],[C,'depth'],[C,'depth'],[C,'depth'],[C,'comparison'],
+    [C,'write-only',{format:'rgba16float',viewDimension:'3d'}],[C,'float'],[C,'filtering']])
+  const dust=new URLSearchParams(globalThis.location?.search).get('dust')==='off'?0:1
+  const trail=device.createTexture({label:'Street levels and foot traffic',size:[streetWidth,streetWidth],
+    format:'rg8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
+  device.queue.writeTexture({texture:trail},footprints(stock.people),{bytesPerRow:streetWidth*2},[streetWidth,streetWidth])
   const filmLayout=layout('Reconstruction',[uniform,flt,flt,flt,linear,[F,'float',{viewDimension:'3d'}]])
   const gpu=(label,layout,vertex,fragment,depthStencil)=>device.createRenderPipelineAsync({label,layout:pipelineLayout(layout),vertex,fragment,depthStencil})
   const program=(module,entryPoint,buffers=[],constants={})=>({module,entryPoint,buffers,constants})
@@ -50,12 +63,13 @@ export async function streetPasses(g,stock,decode) {
   const layer=(name,vs,fs,buffers)=>gpu(name,rigLayout,program(geom,vs,buffers),fragment(geom,fs,'rgba8unorm','rgba8unorm','rgba16float','rgba8unorm'),{format:'depth32float',depthCompare:'greater',depthWriteEnabled:true})
   const shadow=(plane,bird)=>gpu('Sun '+plane+' '+(bird?'wings':'walls'),rigLayout,program(geom,bird?'eagleDepth':'cityDepth',bird?birdData:cityData,{plane}),bird?fragment(geom,'quill'):undefined,{format:'depth32float',depthCompare:'less',depthWriteEnabled:true,depthBias:1,depthBiasSlopeScale:.87})
   const silhouettes=plane=>gpu('Citizens • shadow '+plane,rigLayout,program(geom,'playerDepth',bodyData,{plane}),undefined,{format:'depth32float',depthCompare:'less',depthWriteEnabled:true,depthBias:1,depthBiasSlopeScale:.87})
-  const [cityPipe,eaglePipe,night,integrate,display,sd0,sd1,sd2,eq0,eq2,bodyPipe,pass0,pass1]=await Promise.all([
+  const [cityPipe,eaglePipe,night,integrate,display,sd0,sd1,sd2,eq0,eq2,bodyPipe,pass0,pass1,airPipe]=await Promise.all([
     layer('Marble and pigment','city','masonry',cityData),layer('Golden eagle','eagle','plumage',birdData),
     gpu('Light and air',litLayout,program(illum,'canvas'),fragment(illum,'expose','rgba16float')),
     gpu('Temporal resolve',filmLayout,program(post,'canvas'),fragment(post,'accumulate','rgba16float')),
     gpu('AgX',filmLayout,program(post,'canvas'),fragment(post,'grade',format)),
-    shadow(0,false),shadow(1,false),shadow(2,false),shadow(0,true),shadow(2,true),layer('The people','players','dyed',bodyData),silhouettes(0),silhouettes(1)])
+    shadow(0,false),shadow(1,false),shadow(2,false),shadow(0,true),shadow(2,true),layer('The people','players','dyed',bodyData),silhouettes(0),silhouettes(1),
+    device.createComputePipelineAsync({label:'Eye-ray integrals',layout:pipelineLayout(airLayout),compute:{module:airModule,entryPoint:'integrateAir'}})])
   // Keep mesh indices local and instances lightable independently. The vertex
   // and index pages both reuse the island's geometry packer. There is no copy
   // of the city to rearrange when the device exposes a smaller buffer limit.
@@ -113,10 +127,14 @@ export async function streetPasses(g,stock,decode) {
     const incident=target('Indirect radiance','rgba8unorm')
     const colors=[ink,normal,flow,incident].map(q=>q.createView())
     const source=target('Linear light'),past=[target('Even'),target('Odd')]
-    const mat=group('Sun visibility',litLayout,[globals,ink,normal,flow,depth,...sunlight,cmp,art.dome,readSampler,incident,furnace])
+    const nx=Math.min(54,Math.ceil(w/48)),ny=Math.min(33,Math.ceil(h/48))
+    const medium=device.createTexture({label:'Integrated street light',dimension:'3d',format:'rgba16float',size:[nx*8,ny*8,80],
+      usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.STORAGE_BINDING})
+    const air=group('Criss-crossing shadows',airLayout,[globals,depth,sunlight[0],sunlight[1],cmp,medium,trail,readSampler])
+    const mat=group('Sun visibility',litLayout,[globals,ink,normal,flow,depth,...sunlight,cmp,art.dome,readSampler,incident,furnace,medium])
     const average=past.map(t=>group('Temporal history',filmLayout,[globals,source,t,flow,readSampler,art.look]))
     const look=past.map(t=>group('Print',filmLayout,[globals,t,source,flow,readSampler,art.look]))
-    pages={colors,depth,source,past,mat,average,look,all:[ink,normal,flow,incident,depth,source,...past]}
+    pages={colors,depth,source,past,mat,average,look,nx,ny,air,all:[ink,normal,flow,incident,depth,source,medium,...past]}
     prevT=-100
   }
   function drawCity(pass,pipe,m) {
@@ -162,7 +180,7 @@ export async function streetPasses(g,stock,decode) {
     frame.set(camera.matrix);frame.set(camera.inverse,16);frame.set(cut?camera.matrix:oldCamera,32)
     for(let i=0;i<3;i++)frame.set(sh[i],48+16*i)
     frame.set([...eye,t,...key.sun,key.power,...key.tint,2**key.exposure,width,height,1/width,1/height,...focus,1,cut?t:prevT,sample%64,cut?0:1,key.sky,
-      height*.5/Math.tan(camera.fov*Math.PI/360),vec3.distance(eye,focus),step,0],96)
+      height*.5/Math.tan(camera.fov*Math.PI/360),vec3.distance(eye,focus),camera.far,dust],96)
     g.write(globals,frame)
     g.write(poses,palette);g.write(poses,cut?palette:oldBones,palette.byteLength)
     cast.plan(t,cut?t:prevT,eye,sh,camera.matrix)
@@ -187,6 +205,11 @@ export async function streetPasses(g,stock,decode) {
       layer.setPipeline(pipe);layer.setBindGroup(0,group);layer.draw(3);layer.end()
     }
     const bit=seq%2
+    const volume=cmd.beginComputePass({label:'Airlight',...timing.mark('Airlight')})
+    volume.setPipeline(airPipe)
+    volume.setBindGroup(0,out.air)
+    volume.dispatchWorkgroups(out.nx,out.ny)
+    volume.end()
     fill('air',out.source,night,out.mat)
     fill('persistence',out.past[bit],integrate,out.average[1-bit])
     const final=context.getCurrentTexture()

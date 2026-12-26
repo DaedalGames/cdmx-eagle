@@ -13,6 +13,7 @@ struct Frame {
 }
 @group(0) @binding(0) var<uniform> f : Frame;
 const INV_PI : f32 = .31830988618379067;
+const PI=3.14159265;
 fn unit(x:vec3f)->vec3f{return x*inverseSqrt(max(1e-16,dot(x,x)));}
 fn noise12(p:vec2f)->f32 {
   return fract(52.982*fract(dot(p,vec2f(.06711056,.00583715))));

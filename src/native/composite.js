@@ -10,6 +10,8 @@ import filmCode from './shaders/film.wgsl?raw'
 import meterCode from './shaders/meter.wgsl?raw'
 import scatterCode from './shaders/scatter.wgsl?raw'
 import mistCode from './shaders/airlight.wgsl?raw'
+import phase from './shaders/phase.wgsl?raw'
+import limits from './shaders/air-limit.wgsl?raw'
 
 // A level supplies its surface, atmosphere and lens response. Resolution,
 // local light transport, coverage, history, scatter and exposure are common.
@@ -41,7 +43,7 @@ export async function cinema(gpu,globals,frameCode,pipeline,timers,sceneReady,re
   const veiling=layout('Optical scatter',[[C,'float'],[C,'filtering'],[C,'write-only',{format:'rgba16float'}]])
   const meter=gpu.buffer('Lens exposure and solar disc',32,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC)
   const diffusion=shader('Wide response',scatterCode)
-  const airProgram=shader('Airlight',frameCode+mistCode)
+  const airProgram=shader('Airlight',frameCode+phase+limits+mistCode)
   async function calculate(label,layout,source,entryPoint,constants={}){
     const module=await source
     return device.createComputePipelineAsync({label,layout:pipelineLayout(globals,layout),compute:{module,entryPoint,constants}})

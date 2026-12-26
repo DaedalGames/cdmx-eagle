@@ -81,9 +81,6 @@ fn transmission(p:vec3f)->f32{
   if(any(abs(far.xy)>vec2f(.999))){return 1.;}
   return textureSampleCompareLevel(worldLight,sunTap,ndcToUv(far.xy),far.z);
 }
-fn scattering(cosine:f32,g:f32)->f32{
-  return (1.-g*g)/pow(1.+g*g-2.*g*cosine,1.5)/(4.*PI);
-}
 @group(1) @binding(7) var clearance:texture_2d<f32>;
 @group(1) @binding(8) var courtyard:texture_2d<f32>;
 @group(1) @binding(9) var lifted:texture_3d<f32>;
@@ -250,42 +247,7 @@ fn particulates(p:vec3f,t:f32,h:f32,cell:f32,bank:f32)->Suspension{
   return Suspension(dust+veil*pollen,spray+veil*(vapour+ribbon),opening,reflection,veil*(.47+.53*coast));
 }
 
-// An 8x8 group of shafts plus one neighbouring shaft on every side.
-// A display sample looks up the four corners at +/-0.397 texels and
-// trilinear filtering can touch a texel another unit away. The 3x3
-// neighbourhood includes this complete support even on a resize.
 @group(1) @binding(12) var solid:texture_depth_2d;
-var<workgroup> ranges:array<f32,100>;
-override hiddenAir:bool=false;
-fn beamEnd(slot:u32,base:vec2i,size:vec2u,steps:u32)->u32{
-  let screen=vec2i(textureDimensions(solid));
-  let pitch=vec2f(screen)/vec2f(size);
-  for(var j=slot;j<100u;j+=64u){
-    let q=base+vec2i(i32(j%10u),i32(j/10u))-1;
-    let lo=clamp(vec2i(floor(vec2f(q)*pitch)),vec2i(0),screen);
-    let hi=clamp(vec2i(ceil(vec2f(q+1)*pitch)),vec2i(0),screen);
-    var far=1.;
-    for(var y=lo.y;y<hi.y;y++){
-      for(var x=lo.x;x<hi.x;x++){
-        far=min(far,textureLoad(solid,vec2i(x,y),0));
-      }
-    }
-    let delta=max(abs(vec2f(hi)-f.screen.xy*.5),abs(vec2f(lo)-f.screen.xy*.5));
-    let depth=viewDepth(far);
-    let radial=depth*length(vec3f(delta/f.optic.x,1.));
-    ranges[j]=select(radial,AIR_END,depth>.9996*f.optic.z);
-  }
-  workgroupBarrier();
-  let i=slot%8u+10u*(slot/8u);
-  let a=max(max(ranges[i],ranges[i+1u]),ranges[i+2u]);
-  let b=max(max(ranges[i+10u],ranges[i+11u]),ranges[i+12u]);
-  let c=max(max(ranges[i+20u],ranges[i+21u]),ranges[i+22u]);
-  let path=max(max(a,b),c);
-  // Include both endpoints of the integration interval and a guard
-  // for differences in the last bit of the two logarithmic mappings.
-  return min(steps,2u+u32(ceil(f32(steps)*airSlice(path))));
-}
-
 @compute @workgroup_size(8,8)
 fn integrateAir(@builtin(global_invocation_id) gid:vec3u,@builtin(local_invocation_index) lane:u32,@builtin(workgroup_id) block:vec3u){
   let size=textureDimensions(medium);
