@@ -9,7 +9,7 @@ fn airSlice(s:f32)->f32{return log2(1.+min(AIR_END,s)/AIR_NEAR)/AIR_RATE;}
 fn viewDepth(depth:f32)->f32{
   return .077/(depth+(1.-depth)*.077/f.optic.z);
 }
-fn density(y:f32)->f32{return .00158*exp(-y/72.);}
+fn density(y:f32)->f32{return f.optics.y*exp(-y/72.);}
 fn thickness(d:f32,y:f32,alt:f32)->f32{
   let s=d*alt/72.;
   if(abs(s)<.01){return d*density(y)*(1.-.5*s);}
@@ -24,4 +24,3 @@ fn uvz(p:vec3f,idx:u32)->vec3f{
 }
 fn border(uv:vec2f)->f32{return max(abs(uv.x-.5),abs(uv.y-.5));}
 const hazeTone=vec3f(.89,.91,.94);
-const skyReturn=vec3f(.285,.319,.375);

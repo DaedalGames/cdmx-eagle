@@ -13,6 +13,7 @@ import airCode from './morning.wgsl?raw'
 import {footprints,streetWidth} from './footpaths.js'
 import {production} from './people.js'
 import {materialLibrary} from './stock.js'
+import {morning} from './vault.js'
 import common from './frame.wgsl?raw'
 import shapes from './shape.wgsl?raw'
 import light from './helios.wgsl?raw'
@@ -42,21 +43,27 @@ export async function streetPasses(g,stock,decode) {
   const {device,context,buffer,tex,shader,group,layout,pipelineLayout,info,format}=g
   const timing=profiler(g)
   const {guide,city,bird,light:key}=stock
-  const [geom,illum,post,art,airModule]=await Promise.all([
+  const frame=new Float32Array(144)
+  const globals=buffer('Sun and lens',frame.byteLength,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST)
+  const [geom,illum,post,art,airModule,weather]=await Promise.all([
     shader('Form and shadow',common+shapes),shader('Morning light',common+stratum+phase+reflectance+dielectric+light),
     shader('Lens and exposure',common+stratum+reconstruction+film),materialLibrary(g,stock,decode),
-    shader('Dust in the portico',common+stratum+phase+limits+airCode)
+    shader('Dust in the portico',common+stratum+phase+limits+airCode),morning(g,stock,globals)
   ])
   const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,U=GPUBufferUsage
   const uniform=[V|F,'uniform'],ro=[V,'read-only-storage'],flt=[F,'float'],depthRead=[F,'depth'],linear=[F,'filtering']
   const rigLayout=layout('Shared rig',[uniform,ro,ro,[F,'float',{viewDimension:'2d-array'}],[F,'float',{viewDimension:'2d-array'}],linear,ro,ro,ro,flt])
-  const litLayout=layout('Surface and air',[uniform,flt,flt,flt,depthRead,depthRead,depthRead,depthRead,[F,'comparison'],flt,linear,flt,[F,'read-only-storage'],[F,'float',{viewDimension:'3d'}]])
+  const litLayout=layout('Surface and air',[uniform,flt,flt,flt,depthRead,depthRead,depthRead,depthRead,[F,'comparison'],flt,linear,flt,[F,'read-only-storage'],[F,'float',{viewDimension:'3d'}],flt])
   const C=GPUShaderStage.COMPUTE
   const airLayout=layout('Street atmosphere',[[C,'uniform'],[C,'depth'],[C,'depth'],[C,'depth'],[C,'comparison'],
-    [C,'write-only',{format:'rgba16float',viewDimension:'3d'}],[C,'float'],[C,'filtering']])
+    [C,'write-only',{format:'rgba16float',viewDimension:'3d'}],[C,'float'],[C,'filtering'],[C,'float']])
   const options=new URLSearchParams(globalThis.location?.search)
   const dust=options.get('dust')==='off'?0:1
   const raw=options.get('reconstruction')==='off'
+  const days=options.get('weather')
+  const climate=key.weather
+  frame.set([...climate.offset,...climate.wind,climate.scale,climate.density,climate.phase,climate.beam,
+    ...climate.ambient,days==='still'?0:1,...climate.tone,days==='clear'?0:1],128)
   const trail=device.createTexture({label:'Street levels and foot traffic',size:[streetWidth,streetWidth],
     format:'rg8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
   device.queue.writeTexture({texture:trail},footprints(stock.people),{bytesPerRow:streetWidth*2},[streetWidth,streetWidth])
@@ -108,8 +115,6 @@ export async function streetPasses(g,stock,decode) {
   })
   const objects=buffer('Marble placements',matrices,U.STORAGE)
   info.geometry={vertices:city.nv,triangles:city.ne/3,pages:[cityV.length,cityE.length,radiance.length]}
-  const frame=new Float32Array(128)
-  const globals=buffer('Sun and lens',frame.byteLength,U.UNIFORM|U.COPY_DST)
   const interfaceLight=new Float32Array(furnaceSize*furnaceSize*4)
   integrateInterface(interfaceLight)
   const furnace=buffer('Visible microsurfaces',interfaceLight,U.STORAGE)
@@ -134,8 +139,8 @@ export async function streetPasses(g,stock,decode) {
     const nx=Math.min(54,Math.ceil(w/48)),ny=Math.min(33,Math.ceil(h/48))
     const medium=device.createTexture({label:'Integrated street light',dimension:'3d',format:'rgba16float',size:[nx*8,ny*8,80],
       usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.STORAGE_BINDING})
-    const air=group('Criss-crossing shadows',airLayout,[globals,depth,sunlight[0],sunlight[1],cmp,medium,trail,readSampler])
-    const mat=group('Sun visibility',litLayout,[globals,ink,normal,flow,depth,...sunlight,cmp,art.dome,readSampler,incident,furnace,medium])
+    const air=group('Criss-crossing shadows',airLayout,[globals,depth,sunlight[0],sunlight[1],cmp,medium,trail,readSampler,weather.disc])
+    const mat=group('Sun visibility',litLayout,[globals,ink,normal,flow,depth,...sunlight,cmp,weather.dome,readSampler,incident,furnace,medium,weather.disc])
     const average=past.map(t=>group('Temporal history',filmLayout,[globals,source,t,flow,readSampler,art.look,depth]))
     const look=past.map(t=>group('Print',filmLayout,[globals,t,source,flow,readSampler,art.look,depth]))
     pages={colors,depth,source,past,mat,average,look,nx,ny,air,all:[ink,normal,flow,incident,depth,source,medium,...past]}
@@ -183,7 +188,7 @@ export async function streetPasses(g,stock,decode) {
       lightView(focus,key.sun,3.03,sizes[2],5.71)]
     frame.set(camera.matrix);frame.set(camera.inverse,16);frame.set(cut?camera.matrix:oldCamera,32)
     for(let i=0;i<3;i++)frame.set(sh[i],48+16*i)
-    frame.set([...eye,t,...key.sun,key.power,...key.tint,2**key.exposure,width,height,1/width,1/height,...focus,1,cut?t:prevT,sample%64,raw?-1:cut?0:1,key.sky,
+    frame.set([...eye,t,...key.sun,key.power,...key.tint,2**key.exposure,width,height,1/width,1/height,...focus,1,cut?t:prevT,sample%64,raw?-1:cut?0:1,cut?-1:step,
       height*.5/Math.tan(camera.fov*Math.PI/360),vec3.distance(eye,focus),camera.far,dust],96)
     writeJitter(camera,frame,124,!cut)
     g.write(globals,frame)
@@ -192,6 +197,7 @@ export async function streetPasses(g,stock,decode) {
     oldBones.set(palette);oldCamera.set(camera.matrix);prevT=t
     timing.start(seq,t)
     const cmd=device.createCommandEncoder({label:'Sacra Via '+seq})
+    weather.draw(cmd,timing,cut)
     let draws=[],people=[]
     for(let i=0;i<3;i++){
       const pass=cmd.beginRenderPass({label:'Shadow '+i,colorAttachments:[],depthStencilAttachment:zbuf(sunlight[i].createView(),1),...timing.mark('shadow'+i)})

@@ -4,8 +4,7 @@ import {sunlight} from './surface-light.js'
 // A single condensate field. Trace it once, through the selected sun,
 // before the first sky and its reflection are exposed. Discard the
 // intermediate sheared columns after the upload command has finished.
-export async function weatherLight(gpu,cmd,sky,mass,stationKm){
- const direction=sunlight(globalThis.location?.search)
+export async function weatherLight(gpu,cmd,sky,mass,stationKm,direction=sunlight(globalThis.location?.search)){
  if(!(direction[1]>.05&&Math.abs(Math.hypot(...direction)-1)<1e-5))throw Error('Invalid cloud illumination')
  const {device}=gpu,side=384,n=side*side*48
  const packed=mass.byteLength===n
@@ -17,8 +16,13 @@ export async function weatherLight(gpu,cmd,sky,mass,stationKm){
  const weather=layer('Cloud scattering at local solar elevation','rgba8unorm',src|write)
  const image=(label,w,h,format='rgba8unorm',usage=GPUTextureUsage.COPY_SRC)=>device.createTexture({label,size:[w,h],format,usage:write|usage})
  const integral=image('Sunshine and vertical opening',side,side,'rgba16float',src)
- const disc=image('Finite solar disc',388,388)
- const upper=image('Clear sky above the inversion',384,256)
+ // The island and lagoon pack these tables into their common environment
+ // atlas. A scene with no atlas retains separate linear sampling views.
+ const chart=(label,w,h)=>sky?image(label,w,h):device.createTexture({
+   label,size:[w,h],format:'rgba8unorm',usage:src|write,viewFormats:['rgba8unorm-srgb']
+ })
+ const disc=chart('Finite solar disc',388,388)
+ const upper=chart('Clear sky above the inversion',384,256)
  const linear=device.createSampler({addressModeU:'repeat',addressModeV:'repeat',addressModeW:'clamp-to-edge',magFilter:'linear',minFilter:'linear'})
  device.queue.writeTexture({texture:fluid},mass,{bytesPerRow:(packed?1:4)*side,rowsPerImage:side},[side,side,48])
  const source=kernel.replace('SOLAR_DIRECTION',Array.from(direction,x=>x.toFixed(9)).join(',')).replace('STATION_HEIGHT',stationKm.toFixed(4))
@@ -42,8 +46,15 @@ export async function weatherLight(gpu,cmd,sky,mass,stationKm){
    stage('Upper atmosphere','airColumn',[[8,upper]],[48,32])
  ])
  for(const encode of work)encode()
- cmd.copyTextureToTexture({texture:disc},{texture:sky,origin:[2048,2560]},[388,388])
- cmd.copyTextureToTexture({texture:upper},{texture:sky,origin:[0,2704]},[384,256])
  gpu.info.weather={sun:Array.from(direction),densityBytes:mass.byteLength,columns:side*side}
- return {weather,release(){for(const t of [fluid,shear,integral,disc,upper])t.destroy()}}
+ const scratch=[fluid,shear,integral]
+ const release=()=>{for(const t of scratch)t.destroy()}
+ if(sky){
+   cmd.copyTextureToTexture({texture:disc},{texture:sky,origin:[2048,2560]},[388,388])
+   cmd.copyTextureToTexture({texture:upper},{texture:sky,origin:[0,2704]},[384,256])
+   scratch.push(disc,upper)
+   return {weather,release}
+ }
+ const chartView=t=>t.createView({format:'rgba8unorm-srgb',usage:src})
+ return {weather,release,disc:chartView(disc),upper:chartView(upper)}
 }

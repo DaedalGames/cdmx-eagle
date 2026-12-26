@@ -12,14 +12,17 @@
 @group(0) @binding(12) var<storage,read> oil:array<vec4f>;
 
 @group(0) @binding(13) var medium:texture_3d<f32>;
+@group(0) @binding(14) var skyMask:texture_2d<f32>;
 
 fn sky(d:vec3f)->vec3f {
-  let uv=vec2f(.5-atan2(-d.z,d.x)*.5*INV_PI,.5-asin(clamp(d.y,-1.,1.))*INV_PI);
-  let bg=textureSampleLevel(dome,skySampler,uv,0.).rgb*f.clock.w;
+  let size=vec2f(textureDimensions(dome));
+  let u=.5-atan2(-d.z,d.x)*.5*INV_PI;
+  let uv=vec2f((1.+u*(size.x-2.))/size.x,asin(saturate(d.y))*2.*INV_PI);
+  let bg=textureSampleLevel(dome,skySampler,uv,0.).rgb;
   let ca=max(0.,dot(d,f.light.xyz));
   let disc=smoothstep(.999977,.999995,ca);
   let corona=vec3f(1.,.734,.387)*(.37*pow(ca,69.)+.68*pow(ca,347.)+2.1*pow(ca,2436.)+disc*62.);
-  return bg+corona;
+  return bg+corona*sunOpening(f.eye.xyz,skyMask,skySampler);
 }
 fn pcf(t:texture_depth_2d,h:vec3f,r:f32)->f32 {
   let a=textureSampleCompareLevel(t,smp,h.xy+vec2f(.37,-.92)*r,h.z);
@@ -42,7 +45,7 @@ fn sunlight(p:vec3f,n:vec3f,d:f32)->f32 {
   }
   let e=uvz(p+orientation*.00374+f.light.xyz*.00173,2u);
   if(border(e.xy)<.499&&e.z>0.&&e.z<1.){v*=pcf(wingMap,e,.00082);}
-  return v;
+  return v*sunOpening(p,skyMask,skySampler);
 }
 fn visibility(p:vec3f,n:vec3f,uv:vec2f,depthM:f32,seed:f32)->f32 {
   var axis=vec2f(cos(seed*6.283),sin(seed*6.283));
@@ -164,8 +167,9 @@ fn haze(c:vec3f,d:f32,view:vec3f,uv:vec2f)->vec3f {
     let entry=f.eye.y+stop*view.y;
     let optical=thickness(dist-stop,entry,view.y);
     let open=.74+.26*smoothstep(.017,.18,view.y);
-    let sun=f.light.w*f.sunlight.rgb*scattering(dot(f.light.xyz,view),.56);
-    let source=hazeTone*(skyReturn+sun*(above(entry+.37*min(dist-stop,648.)*view.y)*open));
+    let probe=f.eye.xyz+view*(stop+.37*min(dist-stop,648.));
+    let sun=f.light.w*f.sunlight.rgb*scattering(dot(f.light.xyz,view),f.optics.z);
+    let source=hazeTone*(f.air.rgb+sun*(above(probe.y)*open*sunOpening(probe,skyMask,skySampler)));
     far=mix(source,c,exp(-optical));
   }
   return integrated.xyz+integrated.w*far;

@@ -8,6 +8,7 @@
 @group(0) @binding(5) var medium:texture_storage_3d<rgba16float,write>;
 @group(0) @binding(6) var trodden:texture_2d<f32>;
 @group(0) @binding(7) var footprintSampler:sampler;
+@group(0) @binding(8) var skyMask:texture_2d<f32>;
 
 fn airSun(p:vec3f)->f32{
   let a=uvz(p,0u);
@@ -43,7 +44,7 @@ fn integrateAir(@builtin(global_invocation_id) gid:vec3u,@builtin(local_invocati
   let ray=unit(unproject(uv,.00025)-f.eye.xyz);
   let solar=f.light.w*f.sunlight.rgb;
   let mu=clamp(dot(f.light.xyz,ray),-1.,1.);
-  let bulk=solar*scattering(mu,.56);
+  let bulk=solar*scattering(mu,f.optics.z);
   let pollen=solar*scattering(mu,.611);
   let s=1./f32(size.z);
   let seed=noise12(pixel+f.clock.y*5.31);
@@ -56,11 +57,11 @@ fn integrateAir(@builtin(global_invocation_id) gid:vec3u,@builtin(local_invocati
     let mid=f.eye.xyz+ray*(prev+span*.5);
     let a=airSun(f.eye.xyz+ray*(prev+span*seed*.5));
     let b=airSun(f.eye.xyz+ray*(prev+span*(.507+.477*fract(seed+.71))));
-    let sun=.5*(a+b)*above(mid.y);
+    let sun=.5*(a+b)*above(mid.y)*sunOpening(mid,skyMask,footprintSampler);
     let dust=litter(mid,f.eye.w);
     let gas=density(mid.y);
     let total=gas+dust;
-    let incident=hazeTone*((skyReturn+bulk*sun)*gas);
+    let incident=hazeTone*((f.air.rgb+bulk*sun)*gas);
     let particles=vec3f(.936,.819,.652)*((vec3f(.15,.146,.147)+pollen*sun)*dust);
     let step=exp(-total*span);
     sum+=(incident+particles)*(transmission*(1.-step)/total);
