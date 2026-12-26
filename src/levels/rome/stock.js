@@ -9,9 +9,10 @@ export async function loadCity(read,player,progress=()=>{}) {
   }
   async function json(key){return JSON.parse(new TextDecoder().decode(await bytes(key)))}
   const [city,light,eagle,route]=await Promise.all(['rome/city','rome/light','eagle/bird','rome/route'].map(x=>json(x+'.json')))
-  const blocks=await Promise.all(['city.v','city.e','radiance.rgba','flight.f32','sky.rgb16','matter.rgba','agx.half'].map(x=>bytes('rome/'+x)))
-  const [v,e,radiance,motion,sky,matter,agx]=blocks
+  const blocks=await Promise.all(['city.v','city.e','radiance.rgba','flight.f32','sky.rgb16','matter.rgba','agx.half','bounce.rgba'].map(x=>bytes('rome/'+x)))
+  const [v,e,radiance,motion,sky,matter,agx,bounce]=blocks
   if(city.nv*city.stride!==v.length||city.ne*4!==e.length)throw Error('Incomplete city mesh')
+  if(!bounce.length||bounce.length%16384||bounce.length>4096*16384)throw Error('Invalid surface lighting')
   const flight=new Float32Array(motion.buffer,motion.byteOffset,route.count*route.stride)
   const bird=await Promise.all(Object.entries(eagle.models).map(async ([name,data])=>{
     const [v,e]=await Promise.all(['v','e'].map(ext=>bytes('eagle/'+name+'.'+ext)))
@@ -23,7 +24,7 @@ export async function loadCity(read,player,progress=()=>{}) {
     bytes('rome/irradiance.f32')
   ])
   people.irradiance=new Float32Array(field.buffer,field.byteOffset,field.byteLength/4)
-  return {people,folkV,folkE,gestures,city,light,eagle,route,flight,v,e,radiance,sky,matter,agx,bird,feathers,guide:guide(route,flight,player(eagle.models.wings))}
+  return {people,folkV,folkE,gestures,city,light,eagle,route,flight,v,e,radiance,bounce,sky,matter,agx,bird,feathers,guide:guide(route,flight,player(eagle.models.wings))}
 }
 export async function materialLibrary(g,stock,decode) {
   const {device,tex,shader}=g
@@ -32,12 +33,14 @@ export async function materialLibrary(g,stock,decode) {
   const plumage=layers('Barbs and down',1536,1536,4)
   const stuff=layers('Stone, timber and plaster',768,768,7)
   const dome=tex('Air over Rome',...light.size,'rgba16float',GPUTextureUsage.COPY_DST)
+  const masonry=tex('Surface irradiance',4096,stock.bounce.byteLength/16384,'rgba8unorm',GPUTextureUsage.COPY_DST)
   const look=device.createTexture({label:'AgX • display transform',dimension:'3d',format:'rgba16float',size:[64,64,64],usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
   const upload=(target,data,w,h,depth,pitch=4,z=0)=>device.queue.writeTexture({texture:target,origin:[0,0,z]},data,{bytesPerRow:w*pitch,rowsPerImage:h},[w,h,depth])
   const src=new Uint16Array(sky.buffer,sky.byteOffset,sky.byteLength/2)
   const dst=new Uint16Array(light.size[0]*light.size[1]*4)
   for(let s=0,k=0;s<src.length;s+=3,k+=4){dst[k]=src[s];dst[k+1]=src[s+1];dst[k+2]=src[s+2];dst[k+3]=15360}
   upload(dome,dst,...light.size,1,8)
+  upload(masonry,stock.bounce,4096,stock.bounce.byteLength/16384,1)
   upload(look,agx,64,64,64,8)
   upload(stuff,matter,768,768,7)
   await Promise.all(stock.feathers.map(async (bytes,i)=>{
@@ -74,5 +77,5 @@ export async function materialLibrary(g,stock,decode) {
     }
   }
   device.queue.submit([cmd.finish()])
-  return {plumage,stuff,dome,look}
+  return {plumage,stuff,dome,look,masonry}
 }

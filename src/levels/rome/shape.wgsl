@@ -7,6 +7,17 @@ struct Affine { a:vec4f, b:vec4f, c:vec4f, lighting:vec4u, origin:vec4f, step:ve
 @group(0) @binding(4) var surface:texture_2d_array<f32>;
 @group(0) @binding(5) var fabric:sampler;
 @group(0) @binding(6) var<storage,read> incident:array<u32>;
+@group(0) @binding(9) var diffuseMap:texture_2d<f32>;
+// Every connected surface uses one representation. Small details have
+// RGB and seven bits of local visibility. A flat wall interpolates a pair
+// of subtexel coordinates instead, so dark corners cannot shade its centre.
+fn receiver(v:u32)->vec4f {
+  if((v&0x80000000u)!=0u){
+    let px=vec2f(f32(v&65535u)/16.,f32((v>>16u)&32767u)/8.);
+    return vec4f(px+.5,0.,-1.);
+  }
+  return vec4f(unpack4x8unorm(v).xyz,f32(v>>24u)/127.);
+}
 struct Stone {
  @location(0) p:vec4u,
  @location(1) normal:vec4f,
@@ -49,7 +60,7 @@ fn gust(p:vec3f,w:f32,t:f32)->vec3f {
   let p=xform(v,m.p);
   let q=p+gust(p,m.normal.w,f.eye.w);
   let old=p+gust(p,m.normal.w,f.clock.x);
-  let light=unpack4x8unorm(incident[v.lighting.x+vid]);
+  let light=receiver(incident[v.lighting.x+vid]);
   let n=unit(m.normal.xyz*cofactor(v.a.xyz,v.b.xyz,v.c.xyz));
   return Point(f.clip*vec4f(q,1.),q,n,m.color.rgb*m.color.rgb,vec3f(f32(m.p.w&255u)/255.,f32(m.p.w>>8u)/255.,1.),u32(round(m.color.a*255.)),f.previous*vec4f(old,1.),vec2f(0.),light);
 }
@@ -95,8 +106,13 @@ struct Layer {
 }
 fn layers(p:Point,albedo:vec3f,n:vec3f,r:f32,metal:f32,ambient:f32,kind:u32)->Layer {
    let uv=p.at.xy*f.screen.zw;
+   var light=p.diffuse;
+   if(light.w<0.){
+     let st=light.xy/vec2f(textureDimensions(diffuseMap));
+     light=textureSampleLevel(diffuseMap,fabric,st,0.);
+   }
    return Layer(vec4f(sqrt(max(vec3f(0),albedo)),f32(kind)/255.),
-      vec4f(n*.5+.5,r),vec4f(toUV(p.last)-uv,metal,ambient),p.diffuse);
+      vec4f(n*.5+.5,r),vec4f(toUV(p.last)-uv,metal,ambient),light);
 }
 @fragment fn plumage(p:Point,@builtin(front_facing) front:bool)->Layer {
    let down=p.kind==26u;

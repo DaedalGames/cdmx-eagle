@@ -38,7 +38,7 @@ export async function streetPasses(g,stock,decode) {
   ])
   const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,U=GPUBufferUsage
   const uniform=[V|F,'uniform'],ro=[V,'read-only-storage'],flt=[F,'float'],depthRead=[F,'depth'],linear=[F,'filtering']
-  const rigLayout=layout('Shared rig',[uniform,ro,ro,[F,'float',{viewDimension:'2d-array'}],[F,'float',{viewDimension:'2d-array'}],linear,ro,ro,ro])
+  const rigLayout=layout('Shared rig',[uniform,ro,ro,[F,'float',{viewDimension:'2d-array'}],[F,'float',{viewDimension:'2d-array'}],linear,ro,ro,ro,flt])
   const litLayout=layout('Surface and air',[uniform,flt,flt,flt,depthRead,depthRead,depthRead,depthRead,[F,'comparison'],flt,linear,flt])
   const filmLayout=layout('Reconstruction',[uniform,flt,flt,flt,linear,[F,'float',{viewDimension:'3d'}]])
   const gpu=(label,layout,vertex,fragment,depthStencil)=>device.createRenderPipelineAsync({label,layout:pipelineLayout(layout),vertex,fragment,depthStencil})
@@ -91,7 +91,7 @@ export async function streetPasses(g,stock,decode) {
   const globals=buffer('Sun and lens',frame.byteLength,U.UNIFORM|U.COPY_DST)
   const cast=production(stock.people,buffer,U,g,planes,inside,stock.folkV,stock.folkE,stock.gestures)
   const fabric=sampler(device,'repeat')
-  const bindings=radiance.map(light=>group('Shape',rigLayout,[globals,objects,poses,art.plumage,art.stuff,fabric,light,cast.samples,cast.instances]))
+  const bindings=radiance.map(light=>group('Shape',rigLayout,[globals,objects,poses,art.plumage,art.stuff,fabric,light,cast.samples,cast.instances,art.masonry]))
   const rig=bindings[0]
   const cmp=device.createSampler({compare:'less-equal',minFilter:'linear',magFilter:'linear'})
   const readSampler=sampler(device)
