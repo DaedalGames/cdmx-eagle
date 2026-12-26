@@ -170,7 +170,7 @@
  #pauseScreen section{padding:18px 15px 17px;width:calc(100vw - 16px)}
  #categories button{font-size:clamp(8px,2.41vw,11px);letter-spacing:.036em}
  #guide{display:flex;flex-direction:column-reverse;gap:9px}
- #depart{flex:none;display:grid!important;grid-template-columns:26% 1fr;gap:10px;align-items:center}
+ #departureDetails{flex:none;display:grid!important;grid-template-columns:26% 1fr;gap:10px;align-items:center}
  #island .records,#legend,#guideKeys{display:none}
  #atlas{width:100%;max-height:118px}
  #guide h3{line-height:1.2;flex-wrap:wrap;gap:5px;margin-bottom:5px}
