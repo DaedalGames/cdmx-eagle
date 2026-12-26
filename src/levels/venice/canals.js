@@ -137,19 +137,11 @@ function surfacePrograms(lightCode,wetLight,compact,clip,late=false,materials='f
   return {rig,modules}
 }
 
-export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
-  const {device,tex,buffer,layout,pipelineLayout,group,shader,info}=gpu
-  const {roomCode,openRoomCode,chartFloats,writeCharts}=city.level.radiance
-  const wetLight=boundaries+pathCode+compassCode+openRoomCode+sunlightCode
-  const lightCode=boundaries+pathCode+compassCode+roomCode+sunlightCode
-  const timers=profiler(gpu)
-  const radiance=await lakeReflection(gpu,maps.filter)
-  const lakeField=await canal(gpu,eagle,city,scene.pack.models.wings.tips,sun[1])
-  const gravity=await gravityWaves(gpu,city.boats)
-  const shore=bathymetry(gpu,city)
-  const surface={...waterline(gpu,lakeField.water,gravity,shore),buoyancy}
-  loading('Stirring the crowds',.8)
-  const draws=await indirect(gpu,scene,cullCode,boatCode+likenessCode+actorCode+recoveryCode+tradeCode+millCode+kitchenCode,depthFieldCode,city.occluders,flowCode,surface,clothCode,quillCode)
+// Each canal has independent measured UVs and Cycles light charts.
+// They share a camera layout with the rest of the city, but do not
+// need to wait for the general material atlas, wakes or reflections.
+export async function canalBanks(gpu,city){
+  const {device,layout}=gpu
   const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,C=GPUShaderStage.COMPUTE
   const vf=V|F
   const array={viewDimension:'2d-array'}
@@ -157,7 +149,7 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   // Portable WebGPU guarantees 16 fragment textures. The water pipeline
   // spends four of those slots on reflected and transmitted colour/depth.
   const compact=device.limits.maxSampledTexturesPerShaderStage<20
-  // London hullLine -> waves -> pierWave reads the first mip of the
+  // hullLine -> waves -> pierWave reads the first mip of the
   // coast atlas (10). Give it the same stage visibility as the other
   // wave fields. Compact devices evaluate the whole chain in the vertex
   // shader, so the opaque fragment count still fits sixteen slots.
@@ -167,6 +159,27 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
   const globals=layout('Camera, time and art',frameSlots)
   const waterFrame=layout('Lake camera',frameSlots.map((entry,i)=>i===1||i===2?null:[4,7,8,10,11].includes(i)?[vf|C,'float']:[6,9].includes(i)?[vf|C,entry[1]]:entry))
   const painted=await canalSet(gpu,globals,frameCode,city)
+  return {compact,frameSlots,globals,waterFrame,painted}
+}
+
+export async function renderer(gpu,scene,maps,camera,eagle,city,banks,loading=()=>{}){
+  const {device,tex,buffer,layout,pipelineLayout,group,shader,info}=gpu
+  const {roomCode,openRoomCode,chartFloats,writeCharts}=city.level.radiance
+  const wetLight=boundaries+pathCode+compassCode+openRoomCode+sunlightCode
+  const lightCode=boundaries+pathCode+compassCode+roomCode+sunlightCode
+  const timers=profiler(gpu)
+  const [radiance,lakeField,gravity]=await Promise.all([
+    lakeReflection(gpu,maps.filter),
+    canal(gpu,eagle,city,scene.pack.models.wings.tips,sun[1]),
+    gravityWaves(gpu,city.boats)
+  ])
+  const shore=bathymetry(gpu,city)
+  const surface={...waterline(gpu,lakeField.water,gravity,shore),buoyancy}
+  loading('Stirring the crowds',.8)
+  const draws=await indirect(gpu,scene,cullCode,boatCode+likenessCode+actorCode+recoveryCode+tradeCode+millCode+kitchenCode,depthFieldCode,city.occluders,flowCode,surface,clothCode,quillCode)
+  const {compact,frameSlots,globals,waterFrame,painted}=banks
+  const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,C=GPUShaderStage.COMPUTE
+  const array={viewDimension:'2d-array'}
   const field=[F,'float',{viewDimension:'3d'}]
   const sunSlots=[[F,'depth',array],[F,'depth'],[F,'depth'],[F,'depth'],[F,'comparison'],null,[F,'float'],[F,'filtering'],
     field,field,field,[F,'read-only-storage'],field,[F,'float'],[F,'float'],[F,'read-only-storage'],[F,'depth'],field,[F,'read-only-storage']]
@@ -455,15 +468,18 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,loading=()=>{}){
     return {subset,header,lightingHeader,lakeHeader,depth,flux,prepare,cast,record,draw}
   }
   const eye=makeView('Eye',EYE),lakeEye=makeView('Reflection',MIRROR)
-  const condition=await climate(gpu,globals,frameCode,maps)
-  const marchSky=await convection(gpu,globals,frameCode,maps)
-  const waveOptics=await lakeSpectrum(gpu,globals,frameCode,maps)
-  const wet=await waterMask(gpu,frameCode,globals,eye.subset.blockers,mirrorTargets)
+  const [condition,marchSky,waveOptics,wet]=await Promise.all([
+    climate(gpu,globals,frameCode,maps),
+    convection(gpu,globals,frameCode,maps),
+    lakeSpectrum(gpu,globals,frameCode,maps),
+    waterMask(gpu,frameCode,globals,eye.subset.blockers,mirrorTargets)
+  ])
   const shadows=[makeView('Island',WORLD,4096,0),makeView('District',DISTRICT,3072),
     makeView('Local',NEAR,2048),makeView('Feather',PLUME,1024)]
   const waterlineView=makeView('Waterline',NEAR,1024)
-  const underHull=await waterContact(gpu,maps,waterlineView)
-  const relayLight=await sunReturn(gpu,globals,frameCode,maps,shadows)
+  const [underHull,relayLight]=await Promise.all([
+    waterContact(gpu,maps,waterlineView),sunReturn(gpu,globals,frameCode,maps,shadows)
+  ])
   const fine=makeView('Foreground',NEAR,2560)
   // A large luminous patch high on the other side of the sky.
   // The solid angle of the actual buildings below it is resolved at

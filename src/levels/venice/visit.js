@@ -6,7 +6,7 @@ import {geometry,textures} from './assets.js'
 import {buildCity,inhabitants} from './city.js'
 import {instances} from './scene.js'
 import {favours} from './favours.js'
-import {renderer} from './canals.js'
+import {renderer,canalBanks} from './canals.js'
 
 export async function visit(session) {
   const {gpu,progress,signal}=session
@@ -14,11 +14,11 @@ export async function visit(session) {
   const level=await loadLevel({...session,progress:(v,label)=>progress(v*.1,label)})
   const loads={plan:performance.now()-begin}
   level.radiance=roomFields(level.baked.layers)
-  const pack=await geometry(gpu,level,n=>progress(.1+n*.24,'Raising the palaces'))
+  const [pack,track]=await Promise.all([
+    geometry(gpu,level,n=>progress(.1+n*.24,'Raising the palaces')),
+    level.motion.flight()
+  ])
   loads.geometry=performance.now()-begin
-  const [track,maps]=await Promise.all([level.motion.flight(),
-    textures(gpu,pack,level,n=>progress(.34+.35*n,'Setting the glass and marble'))])
-  loads.materials=performance.now()-begin
   signal.throwIfAborted()
   const scene=instances(pack)
   const team=crew(session,pack.models.wings,ground=>buildCity(scene,ground,level))
@@ -29,8 +29,16 @@ export async function visit(session) {
   const {state}=pilot
   const [,x,y,z,yaw,,speed]=level.spawn
   pilot.reset(x,y,z,yaw,speed)
+  loads.scene=performance.now()-begin
+  const [maps,banks]=await Promise.all([
+    textures(gpu,pack,level,n=>progress(.34+.35*n,'Setting the glass and marble'))
+      .then(result=>{loads.materials=performance.now()-begin;return result}),
+    canalBanks(gpu,city)
+      .then(result=>{loads.banks=performance.now()-begin;return result})
+  ])
+  signal.throwIfAborted()
   progress(.76,'Opening the Grand Canal')
-  const view=await renderer(gpu,scene,maps,camera,eagle,city,(text,v)=>progress(v,text))
+  const view=await renderer(gpu,scene,maps,camera,eagle,city,banks,(text,v)=>progress(v,text))
   loads.lighting=performance.now()-begin
   signal.throwIfAborted()
   const {fps,clockStart,duration}=track

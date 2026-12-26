@@ -1,7 +1,7 @@
 // Original patch UVs and Cycles transport at San Pantalon and Rialto.
 // Bind only on the first Venice load. The same geometry contributes to
 // both eyes, the depth buffer, temporal reprojection and water refraction.
-import {imageReader} from './assets.js'
+import {canalImages} from './canal-images.js'
 import {venetian} from './edition.js'
 import {lostHull} from '../../native/wreck.js'
 import {rioActors} from './rio-actors.js'
@@ -72,7 +72,7 @@ export async function canalSet(gpu,globals,frame,city){
   return paint
 }
 async function loadCanal(gpu,globals,frame,city,base,key,travel,shared){
-  const {expand}=city.level,load=imageReader(city.level)
+  const {expand}=city.level
   const {device,shader,layout,pipelineLayout,group,info}=gpu
   const F=GPUShaderStage.FRAGMENT
   const surface=layout('Bora · path pages',[[F,'float',{viewDimension:'2d-array'}],[F,'filtering'],
@@ -106,12 +106,10 @@ async function loadCanal(gpu,globals,frame,city,base,key,travel,shared){
   let berths
   const table=device.createTexture({label:'Bora · diffuse transport',size:[width,width,pages],format:'rgba8unorm',
     usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST|GPUTextureUsage.RENDER_ATTACHMENT})
-  for(let i=0;i<pages;i++){
-    const bit=await load(base+i+'.webp')
+  await canalImages(city.level,pages,i=>base+i+'.webp',(bit,i)=>{
     if(bit.width!==width||bit.height!==width)throw Error('Wrong size for Bora page '+i)
     device.queue.copyExternalImageToTexture({source:bit},{texture:table,origin:[0,0,i]},[width,width,1])
-    bit.close()
-  }
+  })
   const filter=device.createSampler({magFilter:'linear',minFilter:'linear'})
   const actors=rioActors(meta.site,chart)
   const ends=actors.data.length+maxPiles*12

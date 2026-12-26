@@ -123,5 +123,5 @@ export async function loadLevel({ read, signal, progress = () => {} }) {
   progress(1, 'Venice · city plan ready')
   signal?.throwIfAborted()
   return { id:'venice', plan, banks, wetMargin, spawn:starts[0], settings, tuning,
-    film:data.film, lights, motion, baked, read:asset, expand }
+    film:data.film, lights, motion, baked, read:asset, expand, signal }
 }

@@ -33,8 +33,10 @@ export function imageReader(level){
 }
 export async function geometry(gpu,level,progress=()=>{}){
   const {expand,plan}=level
-  const all=await expand('art/sculpt.bin.gz',value=>progress(.55*value))
-  const faces=await expand('art/dialogue.bin.gz')
+  const [all,faces,lightSamples]=await Promise.all([
+    expand('art/sculpt.bin.gz',value=>progress(.55*value)),
+    expand('art/dialogue.bin.gz'),expand('art/underleaf.bin.gz')
+  ])
   const size=new Uint32Array(all,0,1)[0]
   const pack=JSON.parse(new TextDecoder().decode(new Uint8Array(all,4,size)))
   if(pack.version!==1)throw Error('Rebuild the art library with npm run sculpt.')
@@ -45,7 +47,7 @@ export async function geometry(gpu,level,progress=()=>{}){
   pack.poseBounds=poseBounds(pack.models,v)
   pack.crowns=treeTemplates(pack,v)
   markBuds(pack,v)
-  pack.lightSamples=underleaf(pack,v,await expand('art/underleaf.bin.gz'))
+  pack.lightSamples=underleaf(pack,v,lightSamples)
   pack.looseVertices=tagCargo(pack,v)
   flowerCharts(pack,v,cargoParts)
   pack.nets=netProfiles(pack,v)
