@@ -7,7 +7,7 @@ import {waterContact} from '../../native/water-contact.js'
 import {lakeSpectrum} from './lake-spectrum.js'
 import {windAndDepth} from './lee.js'
 import {sunReturn} from '../../native/sun-return.js'
-import {convection} from './convection.js'
+import {convection} from '../../native/convection.js'
 import {climate} from './climate.js'
 import {bendHistory} from '../../native/boughs.js'
 import quillCode from '../../native/shaders/ruffle.wgsl?raw'
@@ -470,7 +470,7 @@ export async function renderer(gpu,scene,maps,camera,eagle,city,banks,loading=()
   const eye=makeView('Eye',EYE),lakeEye=makeView('Reflection',MIRROR)
   const [condition,marchSky,waveOptics,wet]=await Promise.all([
     climate(gpu,globals,frameCode,maps),
-    convection(gpu,globals,frameCode,maps),
+    convection(gpu,globals,frameCode,{maps},true),
     lakeSpectrum(gpu,globals,frameCode,maps),
     waterMask(gpu,frameCode,globals,eye.subset.blockers,mirrorTargets)
   ])

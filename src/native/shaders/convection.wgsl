@@ -6,9 +6,6 @@
 @group(1) @binding(2) var illumination:texture_storage_2d<rgba8unorm,write>;
 
 @group(1) @binding(3) var eddy:texture_3d<f32>;
-fn cloudPhase(mu:f32,g:f32)->f32{
-  return (.25/PI)*(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
-}
 fn skyTransfer(x:vec3f)->vec3f{
   return select(1.055*pow(max(vec3f(0.),x),vec3f(1./2.4))-.055,12.92*x,x<vec3f(.0031308));
 }
@@ -59,39 +56,13 @@ fn iceLayer(d:vec3f,day:bool,ct:f32)->vec4f{
     let cloud=vec3f(.919,.953,1.04)*(.218+1.93*sky.g);
     let haze=ct*ct;
     let body=cloud*(.93+.35*haze)+air*(.243+.478*pow(haze,23.));
-    return vec4f(body,ice*.177);
+    return vec4f(body,ice*select(.177,.214,lagoonDrops));
   }
   let ice=smoothstep(.057,.243,sky.r-.373*sky.b)*smoothstep(.074,.198,d.y);
   let coverage=pow(ct,7.);
   let wet=mix(vec3f(.719,.749,.839),vec3f(1.233,.964,.697),coverage);
   let body=wet*(.207+1.222*sky.g)+air*(.329+.523*coverage);
-  return vec4f(body,ice*.264);
-}
-// The angular width increases as droplets scatter the beam several
-// times. Keep the diffuse return in shadow distinct from the narrow
-// forward lobe. Use the same incident light on a roof as in its sky.
-fn dropletPhase(mu:f32)->vec2f{
-  let halo=.189*cloudPhase(mu,.618)+.752*cloudPhase(mu,.831)+.059*cloudPhase(mu,-.29);
-  let second=.621*cloudPhase(mu,.54)+.379*cloudPhase(mu,-.104);
-  return vec2f(halo,second);
-}
-fn rainSource(optical:vec4f,phase:vec2f,powder:f32,day:bool,sun:vec3f,detail:f32,below:f32)->vec3f{
-  let T=optical.y;
-  let beam=T*T*mix(.479,1.,T);
-  let sky=optical.w;
-  let rim=optical.z;
-  let crown=sky*sky;
-  // Lateral diffusion from bright inclines, then a much weaker
-  // isotropic lobe from the interior of the bank.
-  let single=phase.x*beam;
-  let second=phase.y*(.424*T+.144*beam+.056*rim*rim);
-  let fill=.0213*rim*rim+.0111*T*rim+.0107*crown;
-  let bounced=(second+fill)*select(.8,1.06,day);
-  let diffuse=select(vec3f(.289,.441,.819),vec3f(.221,.431,.924),day);
-  let ambient=diffuse*((.098+.384*sky+.21*crown)*(.61+.73*detail));
-  let ground=select(vec3f(.11,.092,.106),vec3f(.203,.194,.218),day);
-  let lifted=ambient+ground*(.19+.163*below);
-  return lifted+sun*(powder*(single*(.733+.56*detail)+bounced));
+  return vec4f(body,ice*select(.264,.333,lagoonDrops));
 }
 fn integrate(cell:vec2f)->vec4f{
   let d=rayDirection(cell);
@@ -104,8 +75,6 @@ fn integrate(cell:vec2f)->vec4f{
   }
   let mu=clamp(dot(d,f.sun.xyz),-1.,1.);
   let day=f.sun.y>.6;
-  let phase=dropletPhase(mu);
-  let fringe=pow(saturate(mu),19.);
   let sun=sunSpectrum()*f.params.y;
   let first=stormCoordinate(eye.xz+d.xz*distanceToDeck);
   // At a shallow angle each sample covers much more horizontal
@@ -114,53 +83,12 @@ fn integrate(cell:vec2f)->vec4f{
   let face=unit(projectBack(vec2f(.5),.00025)-eye);
   let visible=dot(vec3f(d.x,abs(d.y),d.z),vec3f(face.x,abs(face.y),face.z));
   let facing=smoothstep(-.083,.58,visible);
-  let steps=u32(ceil((23.+38.*(1.-smoothstep(.108,.59,h))+.391/h)*(.383+.763*facing)));
-  let interval=STORM_DEPTH/(h*f32(steps));
-  let delta=vec3f(d.xz*interval/STORM_SPAN,1./f32(steps));
-  // Stratify the ray without locking the sample planes to the
-  // camera's elevation. Longitude and elevation index a stable cone.
-  let advect=vec3f(-.000831,.00211,-.002431)*f.eye.w;
-  var jitter=ig(cell+(f.drift.w%32.)*vec2f(1.71,3.104));
-  var q=vec3f(first,0.)+delta*(.184+.632*jitter);
-  var light=vec3f(0.);
-  var remaining=1.;
-  for(var i=0u;i<steps;i++){
-    let medium=textureSampleLevel(cumulus,parcel,q,0.);
-    jitter=fract(jitter+.7548777);
-    if(medium.x>.009){
-      // Erode the fringe at a different scale from the source column.
-      // Sink the dark entrained air and entrain smaller bright wisps
-      // into the advancing edge. Preserve the broad projected density.
-      let swirl=textureSampleLevel(eddy,parcel,q*vec3f(14.,14.,1.75)+advect,0.);
-      let small=textureSampleLevel(eddy,parcel,q*vec3f(43.,43.,5.375)
-                         +vec3f(swirl.ba*.068,swirl.x*.041)+advect*2.23,0.);
-      let shape=dot(swirl.xy,vec2f(.493,.241))+dot(small.xy,vec2f(.186,.08));
-      let edgeWeight=1.-smoothstep(.217,.636,medium.x);
-      let density=max(.0,medium.x-.037+(shape-.472)*(.263+.387*edgeWeight));
-      let extinction=.0811*density;
-      let screen=1.-exp(-11.71*density);
-      let powder=.288+.712*screen;
-      let slab=exp(-extinction*interval);
-      let corona=fringe*medium.y*edgeWeight*.072*(.733+.611*small.x);
-      let incident=rainSource(medium,phase,powder,day,sun,shape,1.-q.z)+sun*corona;
-      light+=incident*(remaining*(1.-slab));
-      remaining*=slab;
-      if(remaining<.009){break;}
-    }
-    q+=delta*(.872+.256*jitter);
-  }
-  let gap=1.-remaining;
-  // The eye already integrates extinction up to the base. Include
-  // the residual above that depth inside the broken layer only.
-  let column=1.-exp(-distanceToDeck*select(.000058,.000021,day));
-  let horizon=select(vec3f(.601,.683,.843),vec3f(.507,.773,1.181),day);
-  let air=horizon+sun*min(.22,cloudPhase(mu,.73)*.113);
-  let airLight=mix(light,gap*air,column);
-  let blend=select(1.,.366,day)*smoothstep(.074,.164,h)*(1.-smoothstep(167.,STORM_BASE,eye.y));
-  if(day){return vec4f(airLight*(blend*.1),1.-blend*gap);}
+  let seed=ig(cell+(f.drift.w%32.)*vec2f(1.71,3.104));
+  let field=deckLight(d,eye,f.sun.xyz,sun,first,facing,f.eye.w,seed);
+  if(day){return vec4f(field.rgb*.1,1.-field.a);}
   let ice=iceLayer(d,day,saturate(mu));
-  let veil=(1.-blend*gap)*ice.a;
-  return vec4f((airLight*blend+veil*ice.rgb)*.1,1.-blend*gap-veil);
+  let veil=(1.-field.a)*ice.a;
+  return vec4f((field.rgb+veil*ice.rgb)*.1,1.-field.a-veil);
 }
 fn toStorage(value:vec4f,xy:vec2f)->vec4f{
   let dither=ig(xy+(f.drift.w%64.)*1.721)-.5;
@@ -252,6 +180,7 @@ fn radiance(xz:vec2f,d:vec3f,jitter:f32)->vec4f{
   let mu=dot(d,f.sun.xyz);
   let positive=max(.0,mu);
   let phase=dropletPhase(mu);
+  let silver=cloudPhase(mu,.58)*.657+cloudPhase(mu,.831)*.343;
   let air=upperAtmosphere(up,mu)*select(vec3f(.717,.906,1.147),vec3f(.654,.887,1.173),high);
   if(up<.083){return vec4f(air,1.);}
   let at=STORM_BASE/up;
@@ -267,8 +196,20 @@ fn radiance(xz:vec2f,d:vec3f,jitter:f32)->vec4f{
     let field=textureSampleLevel(cumulus,parcel,q,0.);
     if(field.x>.023){
       let alpha=1.-exp(-.0618*(field.x-.022)*length*inv);
-      let powder=1.-.61*exp(-11.71*field.x);
-      light+=rainSource(field,phase,powder,high,solar,.494,1.-q.z)*(remain*alpha);
+      if(lagoonDrops){
+        let gain=select(vec3f(.487,.663,1.049),vec3f(.314,.631,1.312),high);
+        let below=select(vec3f(.174,.091,.067),vec3f(.289,.229,.177),high);
+        let optical=field.y;
+        let cover=optical*optical;
+        let powder=1.-.477*exp(-13.77*field.x);
+        let single=silver*cover*.887;
+        let spread=(.051*cover+.017*optical+.013*field.w+.043*field.z)*select(.711,.939,high);
+        let indirect=gain*(.217+.462*field.w)+below*(.172+.24*(1.-q.z));
+        light+=(solar*((single+spread)*powder)+indirect)*(remain*alpha);
+      }else{
+        let powder=1.-.61*exp(-11.71*field.x);
+        light+=rainSource(field,phase,powder,high,solar,.494,1.-q.z)*(remain*alpha);
+      }
       remain*=1.-alpha;
       if(remain<.006){break;}
     }

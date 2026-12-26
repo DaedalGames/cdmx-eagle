@@ -1,9 +1,10 @@
+import droplets from './shaders/droplets.wgsl?raw'
 import shaderCode from './shaders/convection.wgsl?raw'
 
 // Ray march once per direction, including off-camera directions. Use
 // the resulting lighting under the panoramic horizon to stay inside
 // WebGPU's binding limits even for the four additional lake images.
-export async function convection(gpu,globals,frameCode,sceneReady){
+export async function convection(gpu,globals,frameCode,sceneReady,lagoon=false){
   const {device,layout,group,shader,pipelineLayout}=gpu
   const C=GPUShaderStage.COMPUTE
   const access=layout('Weather layer',[[C,'float',{viewDimension:'3d'}],[C,'filtering'],
@@ -18,7 +19,7 @@ export async function convection(gpu,globals,frameCode,sceneReady){
     usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.COPY_SRC})
   const sampler=device.createSampler({addressModeU:'repeat',addressModeV:'repeat',addressModeW:'repeat',minFilter:'linear',magFilter:'linear'})
   const combine=group('Sky continuity',resolve,[null,null,field,null,null,sampled])
-  const module=await shader('Cumulus and sky return',frameCode+shaderCode)
+  const module=await shader('Cumulus and sky return',frameCode+'\nconst lagoonDrops='+lagoon+';\n'+droplets+shaderCode)
   const solve=(label,entryPoint,options=access)=>device.createComputePipelineAsync({label,layout:pipelineLayout(globals,options),
     compute:{module,entryPoint}})
   const [follow,filter,pipeline,irradiance]=await Promise.all([
