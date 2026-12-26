@@ -1,23 +1,20 @@
-import './new-flight.js'
+import {lightChoices} from './new-flight.js'
+import {startGame} from './flight-deck.js'
 import {compilerInterrupted,recoveryURL,portableURL} from './surface-launch.js'
 import './swoop.css'
 import './guide.css'
 import {flightPad} from './gamepad.js'
-import {flightKeys} from './flight-keys.js'
 import {padHints} from './pad-hints.js'
 import {flightGuide} from './flight-guide.js'
 import {markSprig} from './mark-sprig.js'
 import {favours} from './favours.js'
 import {trade} from './traffic.js'
 import {survey} from './survey.js'
-import {graphics} from './device.js'
 import {beginTransfer,endTransfer,geometry,textures} from './assets.js'
 import {prepareRenderer,renderer} from './engine.js'
 import {instances,LIVE} from './scene.js'
 import {windfall} from './windfall.js'
 import {buildIsland,playerModels} from './island.js'
-import {Camera} from './math.js'
-import {raptor} from './raptor.js'
 import {flight,heights,clamp} from '../flight.js'
 import {photoMode} from '../photo.js'
 import {navigation} from '../navigation.js'
@@ -31,11 +28,15 @@ import {glance} from './glance.js'
 import {stickAxis,skimAction,brakeAction,tuckAction} from './thumb.js'
 import {resumeFlight,resumeNeighbours} from './relaunch.js'
 
+startGame({cdmx: island, rome: async session => (await import('../levels/rome/index.js')).visit(session)})
+
+async function island(session){
+const {signal, listen, gpu, errors} = session
+lightChoices()
 const $=id=>document.getElementById(id)
 const canvas=$('world')
 const sites=freeSites.slice()
 const departures=sites.map(site=>site.start)
-const errors=window.flightErrors=[]
 const splash=$('loading')
 let recovering=false
 let level=-1,stageLabel=''
@@ -50,6 +51,7 @@ function loading(label,fraction){
   $('loadBar').setAttribute('aria-valuenow',n)
 }
 function fail(e){
+  if(signal.aborted)return
   const text=e?.message||String(e)
   if(errors.length>4)return
   errors.push(text);console.error(e)
@@ -65,7 +67,7 @@ function fail(e){
     if(retry){
       recovering=true
       message.textContent='Graphics startup was interrupted. Retrying in compatibility mode…'
-      setTimeout(()=>location.replace(retry),1500)
+      setTimeout(()=>{if(!signal.aborted)location.replace(retry)},1500)
       return
     }
     message.textContent=compilerInterrupted(e)
@@ -83,12 +85,11 @@ function fail(e){
 }
 async function boot(){
  loading('Preparing flight',.01)
- const gpu=await graphics(canvas,fail)
+ session.fail=fail
  const {device}=gpu
  const boot={adapter:performance.now()}
  gpu.info.boot=boot
  window.test={gpu,errors}
- device.pushErrorScope('validation')
  prepareRenderer(gpu)
  let network=0,terrain=0,plates=0,received=0,total=0,materials
  let assembling=true
@@ -102,7 +103,7 @@ async function boot(){
  }
  beginTransfer((bytes,size)=>{
    received=bytes;total=size;network=received/total
- })
+ },session.contentReader)
  const clockId=typeof setInterval==='function'&&launchStats?setInterval(()=>{
    if(errors.length||!splash.isConnected||level===100){
      clearInterval(clockId)
@@ -114,6 +115,7 @@ async function boot(){
      launchStats.textContent=compiled?compiled+' graphics passes ready':'Preparing the first view'
    }
  },130):null
+ signal.addEventListener('abort',()=>{if(clockId)clearInterval(clockId)},{once:true})
  showProgress()
  const pack=await geometry(gpu,n=>{terrain=n;showProgress()},library=>{
    materials=textures(gpu,library,n=>{plates=n;showProgress()})
@@ -131,8 +133,7 @@ async function boot(){
  const city=buildIsland(scene,ground)
  const life=trade(scene,city,ground)
  const leaves=windfall(scene,city,ground,LIVE)
- const camera=new Camera()
- const eagle=raptor(pack.models.wings)
+ const {camera,eagle}=session.player(pack.models.wings)
  const player=playerModels(scene)
  const flowers=favours(scene,city,eagle)
  const pilot=flight(city,ground,camera,eagle,{instinct:true})
@@ -171,7 +172,7 @@ const book=flightGuide(nav,city,coarse,labels)
 let waitingForLaunch=false,launchNotice=false
 let guide=null,inspecting=false
 let photo=false,last=0,time=0,counter=0,flying=false,paused=false,mode=0,scale=1
-const keys=flightKeys()
+const keys=session.keys
 const handling=$('handling')
 const preference='eagle1519-flight'
 const queryMode=new URLSearchParams(location.search).get('flight')
@@ -225,7 +226,7 @@ const lens=photoMode(canvas,camera,eagle,state,()=>{
   photo=active
   clearControls()
   last=performance.now()
-})
+},signal)
 $('photoStart').onclick=()=>{pause(false);lens.enter()}
 const steerKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyW','KeyS','KeyD','Space','ShiftLeft','ShiftRight','KeyQ','KeyE','KeyZ','KeyB','KeyF','KeyJ']
 function clearStick(){
@@ -410,12 +411,12 @@ function useKeys(){
   pad.release()
   if(labels.show(false))book.inputDevice()
 }
-window.addEventListener('keydown',e=>{
+listen(window,'keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey)return
   useKeys()
   command(e.code,e)
 })
-window.addEventListener('pointerdown',useKeys,true)
+listen(window,'pointerdown',useKeys,true)
 let pollPads=!!navigator.getGamepads
 function poll(now){
   if(!pollPads)return
@@ -435,10 +436,10 @@ function poll(now){
   if(pad.code)command(pad.code)
   else if(guide&&pad.start)takeOver(true)
 }
-window.addEventListener('keyup',e=>{keys.delete(e.code,e.timeStamp);if(e.code==='Space')launchPress=false})
-window.addEventListener('pagehide',nav.saveSkim)
-window.addEventListener('blur',()=>{clearControls();if(flying&&!photo)pause(true)})
-document.addEventListener('visibilitychange',()=>{
+listen(window,'keyup',e=>{keys.delete(e.code,e.timeStamp);if(e.code==='Space')launchPress=false})
+listen(window,'pagehide',nav.saveSkim)
+listen(window,'blur',()=>{clearControls();if(flying&&!photo)pause(true)})
+listen(document,'visibilitychange',()=>{
   if(document.hidden&&flying&&!photo)pause(true)
 })
 canvas.oncontextmenu=e=>e.preventDefault()
@@ -529,7 +530,6 @@ if(new URLSearchParams(location.search).has('review')){
 const intervals=debug.intervals=[]
 
 function frame(now){
-  requestAnimationFrame(frame)
   const delta=now-last
   const wall=frameDelta(delta)
   last=now
@@ -586,14 +586,12 @@ function frame(now){
     if(clockId)clearInterval(clockId)
     loading('Ready to fly',1)
     $('loading').style.opacity=0
-    setTimeout(()=>{if(!errors.length)$('loading')?.remove()},850)
+    setTimeout(()=>{if(!signal.aborted&&!errors.length)splash.remove()},850)
   }
   debug.fps=debug.fps?debug.fps*.95+.05/Math.max(wall,.004):60
 }
 pilot.update(.016,0,controls,false,0)
 paint(0)
-const bad=await device.popErrorScope()
-if(bad)throw Error(bad.message)
 await device.queue.onSubmittedWorkDone()
 if(gpu.info.display==='buffer'){
   if(clockId)clearInterval(clockId)
@@ -602,6 +600,7 @@ if(gpu.info.display==='buffer'){
   $('loading').remove()
 }
 last=performance.now()
-requestAnimationFrame(frame)
+return {tick:frame, debug, pause:()=>pause(true), close:nav.saveSkim}
 }
-boot().catch(fail)
+try { return await boot() } finally { endTransfer() }
+}

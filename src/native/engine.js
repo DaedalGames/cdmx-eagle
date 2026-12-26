@@ -29,7 +29,7 @@ import {bladeContact} from './blade.js'
 import {canal,canalWGSL} from './canal.js'
 import {bathymetry} from './bathymetry.js'
 import {mat4,vec3} from 'gl-matrix'
-import {STRIDE} from './materials.js'
+import {attributes,solarProjection} from './optics.js'
 import {profiler} from './device.js'
 import {indirect,visibleGeometry, EYE,MIRROR,WORLD,DISTRICT,NEAR,PLUME,ROOFS,HIGHLANDS} from './scene.js'
 import {splitLight} from './split-light.js'
@@ -83,14 +83,6 @@ const wetLight=boundaries+pathCode+compassCode+openRoomCode+sunlightCode
 const lightCode=boundaries+pathCode+compassCode+roomCode+sunlightCode
 const {max,min,round,abs}=Math
 const quad={vertex:'full'}
-const attributes=[{arrayStride:STRIDE,attributes:[
-  {shaderLocation:0,offset:0,format:'float32x3'},
-  {shaderLocation:1,offset:12,format:'snorm8x4'},
-  {shaderLocation:2,offset:16,format:'float32x2'},
-  {shaderLocation:3,offset:24,format:'unorm8x4'},
-  {shaderLocation:4,offset:28,format:'sint16x4'},
-  {shaderLocation:5,offset:36,format:'unorm8x4'}
-]}]
 const depthFormat='depth32float'
 const writing={format:depthFormat,depthWriteEnabled:true,depthCompare:'less'}
 const reversed={...writing,depthCompare:'greater'}
@@ -100,14 +92,7 @@ const clear=texture=>({view:texture.createView({mipLevelCount:1}),loadOp:'clear'
 const clearDepth=(texture,depthClearValue=1)=>({view:texture instanceof GPUTexture?texture.createView():texture,depthClearValue,depthLoadOp:'clear',depthStoreOp:'store'})
 const wetSun=vec3.fromValues(.75019*sun[0],Math.sqrt(1-.75019**2*(1-sun[1]**2)),.75019*sun[2])
 function sunClip(center,half,range,pixels,light=sun){
-  const m=mat4.create(),p=mat4.create(),eye=vec3.scaleAndAdd(vec3.create(),center,light,range)
-  mat4.lookAt(m,eye,center,[0,1,0])
-  // Quantize only the coordinates on the light's image plane. Depth remains
-  // continuous when the camera is banking or gaining altitude.
-  const step=2*half/pixels
-  for(const i of [12,13])m[i]=round(m[i]/step)*step
-  mat4.orthoZO(p,-half,half,-half,half,0,range*2)
-  return mat4.multiply(m,p,m)
+  return solarProjection(center,half,range,pixels,light)
 }
 
 // Generate identical modules for play and offline validation. Both
@@ -495,7 +480,7 @@ async function buildRenderer(gpu,sceneReady){
     history=0
     info.size=[W,H]
   }
-  resize();window.addEventListener('resize',resize)
+  resize();window.addEventListener('resize',resize,{signal:gpu.signal})
   // Immutable geometry has its own loading phase. Neither a clock tick
   // nor a gameplay update is needed to build the four irradiance fields.
   // Submit small independent batches and leave a gap for other GPU work.
@@ -646,7 +631,7 @@ async function buildRenderer(gpu,sceneReady){
     const fresh=survey(frame,camera,time,carry,controls.skyCache&&controls.quality<2,seq)
     frame[300]=controls.districtAir
     sprayContact(frame,state,c,controls.glassSpray!==0)
-    timers.start(seq++)
+    timers.start(seq++,time)
     draws.update(eagle)
     const cmd=device.createCommandEncoder({label:'Flight '+seq})
     draws.quills.simulate(cmd,time,dt,state,controls.billow,history<=1,timers)

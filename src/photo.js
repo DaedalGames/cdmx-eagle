@@ -1,7 +1,7 @@
 import {V3,Spherical} from './native/math.js'
 import {clamp} from './flight.js'
 
-export function photoMode(canvas,camera,eagle,state,paint,onToggle){
+export function photoMode(canvas,camera,eagle,state,paint,onToggle,signal){
   const hud=document.getElementById('hud')
   const panel=document.getElementById('photo')
   const show=document.getElementById('photoBird')
@@ -59,20 +59,20 @@ export function photoMode(canvas,camera,eagle,state,paint,onToggle){
     if(!old)return
     event.preventDefault()
     zoom(event.deltaY*.0028)
-  },{passive:false})
+  },{passive:false,signal})
   canvas.addEventListener('pointerdown',e=>{
     if(!old)return
     canvas.setPointerCapture(e.pointerId)
     drag=[e.clientX,e.clientY]
-  })
+  },{signal})
   canvas.addEventListener('pointermove',e=>{
     if(!old||!drag)return
     spherical.theta-=(e.clientX-drag[0])*.0056
     spherical.phi=clamp(spherical.phi-(e.clientY-drag[1])*.0056,.03,Math.PI-.03)
     drag=[e.clientX,e.clientY];invalid=true
-  })
-  for(const ev of ['pointercancel','lostpointercapture','pointerup'])canvas.addEventListener(ev,()=>drag=null)
-  window.addEventListener('resize',()=>invalid=true)
+  },{signal})
+  for(const ev of ['pointercancel','lostpointercapture','pointerup'])canvas.addEventListener(ev,()=>drag=null,{signal})
+  window.addEventListener('resize',()=>invalid=true,{signal})
   show.onclick=()=>{panorama=!panorama;camera.fov=old.fov;invalid=true}
   document.getElementById('photoExit').onclick=exit
   document.getElementById('photoSave').onclick=()=>{

@@ -1,6 +1,7 @@
 // A change of solar elevation loads a different solution for light
 // transport in the streets. Preserve this paused flight in its own tab.
 import {sunlight} from './surface-light.js'
+export function lightChoices(){
 const high=sunlight(location.search)[1]>.6
 const button=document.getElementById('sunlightShift')
 const choice=new URLSearchParams(location.search).get('sun')??(high?'high':'low')
@@ -16,6 +17,7 @@ for(const [key,title] of [['low','Sunrise'],['high','Market'],['court','Court'],
   target.search=''
   target.hash=''
   target.searchParams.set('sun',key)
+  target.searchParams.set('city','cdmx')
   const b=key===(high?'low':'high')?button:document.createElement('button')
   b.type='button'
   b.textContent=title
@@ -26,3 +28,4 @@ for(const [key,title] of [['low','Sunrise'],['high','Market'],['court','Court'],
   bar.append(b)
 }
 document.getElementById('resumeBar').before(bar)
+}

@@ -1,0 +1,43 @@
+#islandUI{display:contents}
+#departures,#itinerary{position:fixed;inset:0;overflow:auto;z-index:24;background:#111716;color:#fff6e3;place-items:center}
+#departures{display:flex;isolation:isolate;align-items:center;justify-content:space-between;gap:32px;padding:6vh 7vw}
+#setting,#departures:after{position:absolute;inset:0;z-index:-1;pointer-events:none}
+#setting{background-color:#344541;background-position:center;background-size:cover}
+#departures:after{content:"";background:linear-gradient(90deg,#061218eb,#08161caa 34%,transparent 82%),linear-gradient(0deg,#061217ae,transparent 31%)}
+.destinations{flex:0 1 36rem}
+.insignia{display:flex;align-items:center;gap:14px;color:var(--gold);font:600 clamp(18px,2vw,36px)/1 var(--title);text-transform:uppercase;letter-spacing:.26em}
+.insignia svg{stroke:none;width:1.42em}
+#departures h1,#locale,#routeLabel{margin:9vh 0 16px;text-transform:uppercase;font:700 12px/1.4 inherit;letter-spacing:.18em;color:var(--gold)}
+#departures h1{font-size:12px}
+#cities button{display:flex;width:100%;align-items:baseline;justify-content:space-between;gap:20px;border-top:1px solid #ffefd354;padding:1.7vh 0;opacity:.76;text-align:left}
+#cities button:last-child{border-bottom:1px solid #ffefd354}
+#cities button span:first-child,#itinerary h2{font:600 clamp(26px,3.5vw,66px)/1.2 var(--title);letter-spacing:-.02em}
+#cities button span+span{font-size:14px;letter-spacing:.1em;color:var(--gold);white-space:nowrap}
+#cities button:hover,#cities button:focus-visible{opacity:1;color:#ffedbf}
+#cities button:focus-visible{outline:1px solid #ffda8d9e;outline-offset:6px}
+#arrival{align-self:flex-end;max-width:26rem;font:500 clamp(16px,1.48vw,24px)/1.46 'Manrope Variable',sans-serif;text-shadow:0 1px 14px #061218}
+#regions,#returnFlight,#changeCity,#depart{border-radius:2rem;padding:.68em 1.5em;font-size:14px}
+#returnFlight,#changeCity,#regions{background:#09161691;color:#fff4d9;border:1px solid #fff2d253;margin-top:19px}
+#regions{position:fixed;z-index:20;top:0;right:24px;display:flex;align-items:center;gap:11px;padding:.55em 1.32em}
+#regions kbd{font-size:11px}
+body.flying:not(:has(#pauseScreen:not([hidden]))) #regions,body:has(#photo:not([hidden])) #regions{display:none}
+#itinerary{display:grid;background:linear-gradient(90deg,#071519ba,transparent 76%),linear-gradient(0deg,#06111583,transparent 78%);justify-items:start;padding:6vh 7vw;z-index:14}
+#itinerary>div{max-width:540px;text-shadow:0 2px 14px #122528}
+#itinerary h2,#locale{margin:0 0 12px}
+#itinerary h2{font-size:clamp(42px,6.9vw,120px)}
+#routeLabel{display:block;margin:1.5em 0;font-size:12px}
+#chapter{display:block;margin:10px 0 22px;background:#07191bd6;color:#fff6e6;padding:12px;font:inherit;font-size:16px;letter-spacing:0;text-transform:none;min-width:min(240px,70vw);border:1px solid #fff6e688;border-radius:6px}
+#depart{background:var(--gold);color:#152322;margin-right:11px;font-weight:780}
+#changeCity{margin:0}
+#instructions{font-size:14px;line-height:1.64;color:#fffbef;max-width:390px}
+@media(max-width:700px),(max-height:490px){
+ #arrival{display:none}
+ #departures h1{margin-top:5vh}
+ #cities button{padding:1.9vh 0}
+ #cities button span:first-child{font-size:clamp(22px,6vw,32px)}
+ #departures,#itinerary{padding:4.5vw 6vw}
+ #itinerary h2{font-size:34px}
+ #regions{right:10px;margin-top:8px}
+ #regions kbd{display:none}
+ #chapter{margin-bottom:12px}
+}

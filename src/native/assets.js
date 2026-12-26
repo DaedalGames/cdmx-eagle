@@ -26,7 +26,8 @@ import {packGeometry} from './pack-mesh.js'
 import {streamAssets} from './flight-transfer.js'
 
 let readAhead
-export function beginTransfer(progress){
+export function beginTransfer(progress,read){
+  if(read){readAhead=read;return}
   if(globalThis.window?.nativeAssets)return
   const index=document.getElementById('flight-assets')
   if(!index)return

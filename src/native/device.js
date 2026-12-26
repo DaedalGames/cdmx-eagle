@@ -1,3 +1,4 @@
+import {residency} from './residency.js'
 export async function graphics(canvas,onError){
   if(!navigator.gpu)throw Error('WebGPU unavailable. Open in a recent Chrome on this Mac.')
   const adapter=await navigator.gpu.requestAdapter({powerPreference:'high-performance'})
@@ -8,12 +9,13 @@ export async function graphics(canvas,onError){
   const query=new URLSearchParams(location.search)
   const deferred=query.get('review')==='buffer'&&query.get('lighting')==='late'&&
     adapter.info.architecture==='swiftshader'&&adapter.limits.maxColorAttachmentBytesPerSample>=128
-  const device=await adapter.requestDevice({label:'Valley of Mexico',requiredFeatures:requested,
+  const device=await adapter.requestDevice({label:'Flight of the Eagle',requiredFeatures:requested,
     requiredLimits:{...(deferred?{maxColorAttachmentBytesPerSample:128}:{}),maxTextureDimension2D:Math.min(16384,adapter.limits.maxTextureDimension2D),maxSampledTexturesPerShaderStage:Math.min(25,adapter.limits.maxSampledTexturesPerShaderStage)}})
   const {vendor,architecture,description}=adapter.info
   const platform=navigator.userAgentData?.platform||navigator.platform||''
   const info={vendor,architecture,description,platform,requested,shaders:[],errors:[],lighting:deferred?'late':'forward'}
-  const fail=(error)=>{const msg=error?.message||String(error);info.errors.push(msg);onError(msg)}
+  let current=info
+  const fail=(error)=>{const msg=error?.message||String(error);current.errors.push(msg);onError(msg)}
   device.addEventListener('uncapturederror',e=>{e.preventDefault();fail(e.error)})
   device.lost.then(data=>{if(data.reason!=='destroyed')fail('GPU device lost. '+data.message)})
   // A local headless review can read the final display pass back from
@@ -33,6 +35,18 @@ export async function graphics(canvas,onError){
   }}:canvas.getContext('webgpu')
   if(!offscreen)context.configure({device,format,alphaMode:'opaque',usage})
   info.display=offscreen?'buffer':'canvas'
+  const surface = {device,canvas,context,format,info}
+  // The context is configured once for the lifetime of the game.
+  // Each visit builds its own city bindings against the same device.
+  function visit(signal){
+    const pool=residency(device)
+    current={...info,shaders:[],errors:[]}
+    return {...resources({...surface,info:current,device:pool.device}),signal,pool}
+  }
+  return {...resources(surface),visit}
+}
+
+function resources({device,canvas,context,format,info}) {
   function buffer(label,data,usage){
     const upload=typeof data!=='number'
     const b=device.createBuffer({label,size:upload?data.byteLength:data,usage,mappedAtCreation:upload})
@@ -83,10 +97,10 @@ export function profiler({device,buffer,info}){
   const querySet=device.createQuerySet({label:'Pass times',type:'timestamp',count:capacity})
   const results=buffer('Timing resolve',capacity*8,GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC)
   const host=buffer('Timing readback',capacity*8,GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ)
-  let names=[],busy=false,sampling=false
+  let names=[],busy=false,sampling=false,tag
   info.history=[]
   return {
-    start(seq){sampling=!busy&&(seq<6||seq%18===0||info.benchmark);if(sampling)names=[]},
+    start(seq,t){sampling=!busy&&(seq<6||seq%18===0||info.benchmark);if(sampling){names=[];tag=t===undefined?null:{seq,t}}},
     mark(name){
       if(!sampling||names.length>=capacity/2)return {}
       const i=names.length*2
@@ -106,7 +120,7 @@ export function profiler({device,buffer,info}){
         const times={}
         for(let i=0;i<names.length;i++)times[names[i]]=Number(values[i*2+1]-values[i*2])*.000001
         times.total=Number(values[names.length*2-1]-values[0])*.000001
-        info.ms=times;info.history.push(times)
+        info.ms=times;info.history.push(tag?{...times,...tag}:times)
         if(info.history.length>160)info.history.shift()
         host.unmap();busy=false
       }).catch(()=>{busy=false})
