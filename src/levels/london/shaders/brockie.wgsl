@@ -51,21 +51,36 @@ fn smokeCoord(i:u32,cell:vec2f)->vec2f{
   let k=select(i,11u+i-yardStart,i>=yardStart);
   return (cell+vec2f(vec2u(k&3u,k>>2u)))*.25;
 }
-// The upper carbon sends a broad lobe down through the opal globe.
-// Across the screen the crater is seen nearly edge on. Well below
-// the fitting the lower carbon partially masks it. Keep some light
-// at every angle from scatter in the glass. The copper hood and
-// attachments are still part of the shadow raster.
-fn arcCrater(i:u32,down:f32)->f32{
-  // Within the hall the enamel shades are hung level. The lip hides
-  // the upper carbon when seen from the high windows. Rays travelling
-  // downward into the shed clear it, until the lower holder intervenes.
-  // Keep side scatter from the opal envelope, including for the smoke.
-  if(i>=4u&&i<10u){
-    let fall=smoothstep(.112,.445,down);
-    let base=1.-.314*smoothstep(.819,.995,down);
-    return .138+1.061*fall*base;
+// Shed fittings share the measured reflector profile used by the
+// working steam. The game camera and the lamp each have their own
+// field of view. Invert the lamp projection to measure the angle at
+// the source. A fade in projected radius cuts very different fractions
+// of the beam from a broad shade and a narrow one.
+fn inShed(i:u32)->bool{
+  return (i>=4u&&i<10u)||i>=yardStart;
+}
+fn reflector(i:u32,cosine:f32)->f32{
+  let lens=transpose(f.arc[i].clip)[0].xyz;
+  let x=dot(lens,lens);
+  let lip=sqrt(x/(1.+x));
+  return smoothstep(lip,mix(lip,1.,select(.49,.425,i>=yardStart)),cosine);
+}
+fn shadeOpening(i:u32,r2:f32,w:f32,near:f32,d:f32)->f32{
+  let neck=smoothstep(near,near+.26,w);
+  if(inShed(i)){
+    return neck*reflector(i,w/d)*(1.-smoothstep(.92,.972,r2));
   }
+  return neck*(1.-smoothstep(.361,.972,r2));
+}
+// Inverse square falloff handles dimming with distance. Only fade the
+// last part of the shadow frustum to keep its end out of view.
+fn arcRange(i:u32,d2:f32)->f32{
+  let x=d2*f.arc[i].energy.w;
+  if(inShed(i)){return 1.-smoothstep(.75,1.,x);}
+  return square(1.-square(x));
+}
+// The two exposed carbons behind the gable have no directional shade.
+fn arcCrater(i:u32,down:f32)->f32{
   if(i!=2u&&i!=3u){return 1.;}
   let upper=smoothstep(.047,.695,down);
   let lower=1.-.43*smoothstep(.766,1.,down);
@@ -130,18 +145,17 @@ fn arcDirect(p:vec3f,n:vec3f,i:u32,field:texture_depth_2d_array,tap:sampler_comp
   let q=h.xyz/h.w;
   let r2=dot(q.xy,q.xy);
   if(r2>.972){return vec3f(0.);}
-  let hood=(1.-smoothstep(.361,.972,r2))*smoothstep(near,near+.26,h.w);
+  let hood=shadeOpening(i,r2,h.w,near,dist);
+  let edge=arcRange(i,d2);
   let cell=ndcToUv(q.xy);
   if(gas){
     let seen=smallShadow(i,cell,q.z,h.w,field,tap);
-    let fade=1.-square(d2*f.arc[i].energy.w);
     let town=select(f.booking.x,f.fittings.w,i>=streetStart);
     let source=select(town,yardTransmission*f.fittings.x,i>=yardStart);
-    return f.arc[i].energy.rgb*(source*seen*hood*square(fade)/(d2+.227));
+    return f.arc[i].energy.rgb*(source*seen*hood*edge/(d2+.227));
   }
   let clear=arcClear(p,i,cell,q.z,h.w,field,tap);
-  let bound=1.-square(d2*f.arc[i].energy.w);
-  let gain=f.fittings.x*clear*hood*square(bound)*arcCrater(i,u.y/dist)/(d2+.292);
+  let gain=f.fittings.x*clear*hood*edge*arcCrater(i,u.y/dist)/(d2+.292);
   return f.arc[i].energy.rgb*gain;
 }
 fn arcPower(p:vec3f,n:vec3f,i:u32,field:texture_depth_2d_array,tap:sampler_comparison,air:texture_2d_array<f32>)->vec3f{

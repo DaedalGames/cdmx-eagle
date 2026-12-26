@@ -309,7 +309,30 @@ function watch(r,t,base){
   const head=mul(shift(torso,a,b,c,r.heading+gaze),roll(-.083*sin(1.73*u)+.087*(nod-.42)))
   return [base,torso,shift(shift(head,0,0,0,-r.heading),-a,-b,-c)]
 }
+// Brass on the moored packet. Each player moves with his mouthpiece.
+// Solve the near player's arm from the grip on the slide, so reversing
+// or seeking the city clock cannot leave a hand in the last position.
+function concert(r,t,base,solid){
+  const beat=t*5.24
+  const out=[base]
+  for(let i=0;i<r.players.length;i++){
+    const u=beat+i*.212
+    const bow=.061*sin(u*.5)+.019*cos(u)-.034
+    out.push(mul(shift(base,...r.players[i]),roll(bow)))
+  }
+  if(solid)return out
+  const v=out[1],travel=.415+.107*sin(beat)+.052*sin(beat*.5)
+  const grip=[travel,.605,.057],shoulder=[0,.43,.191]
+  const arm=sub(grip,shoulder),d=hypot(...arm)
+  const along=arm.map(x=>x/d)
+  const pole=[0,-.71,.704]
+  const normal=add(pole,along,-dot(pole,along))
+  const elbow=add(add(shoulder,arm,.5),normal,sqrt(.321**2-.25*d*d)/hypot(...normal))
+  out.push(shift(v,travel,.674,.057),mul(v,span(shoulder,elbow)),mul(v,span(elbow,grip)))
+  return out
+}
 export function wherryPose(r,time,fleet,base,solid=false){
+  if(r.kind==='concert')return concert(r,time,base,solid)
   if(r.kind==='watch')return watch(r,time,base)
   if(r.kind==='gulls')return gulls(time)
   if(r.kind==='warp')return warp(r,time,fleet,solid)

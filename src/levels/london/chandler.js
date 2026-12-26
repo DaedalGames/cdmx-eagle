@@ -11,16 +11,38 @@ const bank=register('bank')
 // in these shaders left the street moon facing the sunlit side of the city.
 export function courtHeader({moon,lamps},deck){
   if(moon.direction.some((v,i)=>Math.abs(v-deck.moon[i])>1e-6))throw Error('Street sky differs from the cloud key')
+  const {x,columns}=streetApertures(lamps.length)
   const globes=lamps.filter(row=>row[6]>row[4])
-  if(globes.length!==1)throw Error('Need one opal arc over Upper Thames Street')
-  const arc=globes[0],f=x=>x.toFixed(8),vec=v=>'vec3f('+v.map(f).join(',')+')'
+  if(globes.length<1||globes.length>4)throw Error('Missing or unexpected opal arc')
+  const f=x=>x.toFixed(8),vec=v=>'vec3f('+v.map(f).join(',')+')'
+  const source=lamp=>{
+    const [x,y,z,r,red,green,blue]=lamp
+    if(!(lamp.every(Number.isFinite)&&r>.05&&Math.abs(red/blue-.654)<.003&&Math.abs(green/blue-.847)<.003))
+      throw Error('Incompatible carbon light')
+    return 'vec4f('+[x,y,z,blue].map(f).join(',')+')'
+  }
+  // The near scatter integral has a finite 13.64 m support. Ambiguous
+  // placement would illuminate a hood twice in a single marching step.
+  for(const [i,a]of globes.entries())for(const b of globes.slice(i+1)){
+    if(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<30)throw Error('Overlapping opal arcs')
+  }
   return [
-    'const arcPoint='+vec(arc.slice(0,3))+';',
-    'const arcWatts='+f(arc[6])+';',
+    'const streetIris=vec2u('+x+'u,'+columns+'u);',
+    'const suspendedCount='+globes.length+'u;',
+    'const suspendedArcs=array<vec4f,'+globes.length+'>('+globes.map(source).join(',')+');',
+    'fn arcBurner(id:u32)->bool{return '+globes.map(a=>'id=='+lamps.indexOf(a)+'u').join('||')+';}',
     'const vintrySun='+vec(moon.direction)+';',
     'const vintryKey='+vec(moon.rgb.map(v=>v*moon.energy))+';',
     'const vintryCone='+f(.25*moon.angle*moon.angle)+';'
   ].join('\n')+'\n'
+}
+// A depth cell uses 240 pixels on a side, a hood aperture 64. Pack
+// the apertures into the gap after the last row of the five depth rows.
+export function streetApertures(count){
+  if(!Number.isInteger(count)||count<96||count>110)throw Error('Incomplete winter lighting')
+  const x=(count-96)*240,columns=Math.floor((5760-x)/64)
+  if(Math.ceil(count/columns)*64>240)throw Error('Winter aperture overflow')
+  return {x,columns}
 }
 export const courtLighting=courtHeader(street,bank)
 export function openUpperRooms(plan,pages,cache){
@@ -42,7 +64,7 @@ const cluster=1152,cellCount=128*16*8,samples=1024*1024*4
 const area=5760*1200*2
 export function pigments(count,raw){
   if(!raw)return new Float32Array(count*24)
-  if(count>1024||street.lamps.length!==105||raw.byteLength!==samples*3+area+cellCount*24*2)
+  if(count>1024||raw.byteLength!==samples*3+area+cellCount*24*2)
     throw Error('Incomplete winter lighting')
   const spec=new Float32Array((cluster+cellCount)*24)
   street.lamps.forEach((jet,i)=>spec.set(jet,(1024+i)*24))

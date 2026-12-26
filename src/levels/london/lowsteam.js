@@ -13,7 +13,7 @@ export const jetSlots=88
 const reach=150
 const chance=(n,k)=>{const v=sin((n%4096)*k+k)*43758.5453;return v-floor(v)}
 // Along the engine, up from the rail and to the side, in metres. Speeds are relative to the engine.
-const cock=[4.15,.55,1.02],valve=[-.2,3.75,0],fire=[-2.4,3.1,0]
+const cock=[3.783,.719,.737],valve=[.372,3.343,0],fire=[-2.4,3.1,0]
 
 export function lowSteam(troupe,c,time,visible,slots,first){
   const list=[],pose=new Float32Array(12),later=new Float32Array(12)
@@ -61,7 +61,7 @@ export function lowSteam(troupe,c,time,visible,slots,first){
     // Close enough together to leave as one feather. Eight a second hung in the air as single balls.
     for(let k=0,n=floor(time*15);k<29;k++,n--){
       const at=n/15,open=lifts(at)
-      if(open>.02)shed(m,at,valve,[.7*(chance(n,2.3)-.5),6.6*(.85+.3*chance(n,6.1)),.9*(chance(n,4.7)-.5)],feather,n,seed,open*(.6+.4*chance(n,8.8)))
+      if(open>.02)shed(m,at,valve,[.7*(chance(n,2.3)-.5),3.73*(.85+.3*chance(n,6.1)),.9*(chance(n,4.7)-.5)],feather,n,seed,open*(.6+.4*chance(n,8.8)))
     }
     if(going<1)for(let k=0,n=floor(time*2.6+seed);k<9;k++,n--)
       shed(m,(n-seed)/2.6,m.a.funnels[0],[.2*(chance(n,2.3)-.5),2.1,.2*(chance(n,4.7)-.5)],wisp,n,seed,(1-going)*(.4+.6*chance(n,7.7)))
@@ -71,6 +71,6 @@ export function lowSteam(troupe,c,time,visible,slots,first){
   kept.forEach(({row},i)=>slots.set(row,16*(first+i)))
   return kept.length
 }
-const cocks={kind:0,life:2.5,drag:2.8,rise:.52,lip:.15,swell:.72,open:2.1,grow:.30,water:3.8,thin:1.9}
-const feather={kind:1,life:1.9,drag:2.3,rise:.8,lip:.13,swell:.92,open:1.9,grow:.36,water:2.5,thin:2.2}
+const cocks={kind:0,life:1.17,drag:4.2,rise:.52,lip:.15,swell:.72,open:2.1,grow:.30,water:1.6,thin:1.9}
+const feather={kind:1,life:1.9,drag:1.17,rise:1.69,lip:.13,swell:.92,open:1.9,grow:.36,water:2.5,thin:2.2}
 const wisp={kind:2,life:3.2,drag:1.2,rise:.55,lip:.21,swell:.5,open:1.,grow:.26,water:1.5,thin:1.3}

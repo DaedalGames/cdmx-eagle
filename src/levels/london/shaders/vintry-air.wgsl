@@ -21,8 +21,27 @@ fn laneScatter(p:vec3f,ray:vec3f,step:f32)->vec3f{
     light=.426*light+.287*(winterCell(p-j,false)+winterCell(p+j,false));
   }
   let diff=winterCell(p,true);
-  let x=arcPoint-p;
-  let beam=unit(x);
+  // Integrate the nearby opal analytically. At most one can enter
+  // this step. The distant lobes share the measured blue energy by
+  // inverse-square solid angle so there is no seam at the midpoint.
+  var x=suspendedArcs[0].xyz-p;
+  var arcWatts=suspendedArcs[0].w;
+  var nearest=dot(x,x);
+  var density=.0;
+  var through=.0;
+  for(var i=0u;i<suspendedCount;i++){
+    let delta=suspendedArcs[i].xyz-p;
+    let watts=suspendedArcs[i].w;
+    let d2=dot(delta,delta);
+    if(d2<nearest){
+      x=delta;arcWatts=watts;nearest=d2;
+    }
+    let fraction=watts/(d2+.66);
+    let mu=dot(ray,delta)*inverseSqrt(max(.00001,d2));
+    through+=fraction*scattering(clamp(mu,-1.,1.),.461);
+    density+=fraction;
+  }
+  through/=max(.000001,density);
   // Resolve the collimated blue part separately from the diffuse amber,
   // including the partial obscuration of the source by the iron hood.
   let arcRGB=vec3f(.654,.847,1.);
@@ -39,7 +58,6 @@ fn laneScatter(p:vec3f,ray:vec3f,step:f32)->vec3f{
   let aperture=mix(.701,.19+.81*cover,smoothstep(4.,8.,length(x)));
   let bracket=arcRGB*halo*aperture*arcWatts;
   let lamp=max(vec3f(.0),light.rgb-arcRGB*blue);
-  let through=scattering(clamp(dot(ray,beam),-1.,1.),.461);
   let moon=vintryKey*light.a*scattering(dot(ray,vintrySun),.437);
   let glint=through*arcRGB*blue*smoothstep(5.,12.6,length(x));
   let air=vec3f(.00124,.00236,.00488)*(.19+1.62*diff.a);

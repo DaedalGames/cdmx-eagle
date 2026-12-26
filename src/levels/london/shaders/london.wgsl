@@ -799,7 +799,7 @@ fn gaslight(p:vec3f,n:vec3f,v:vec3f,diff:vec3f,rough:f32,f0:vec3f)->vec3f{
 // Return of the ten arc lamps and the gas off the boards, vaults
 // and platform, together with the light through the high windows.
 // The direct lamp shadows and moving fire stay live in both passes.
-fn openHall(p:vec3f,n:vec3f,diff:vec3f)->vec3f{
+fn openHall(p:vec3f,n:vec3f,v:vec3f,diff:vec3f,rough:f32,f0:vec3f)->vec3f{
   if(f.fittings.x<=.0||p.y<11.||p.y>43.||textureNumLevels(streetFallMap)<2u){return vec3f(.0);}
   let d=p.xz-cannonOrigin;
   let across=vec2f(stationAxis.y,-stationAxis.x);
@@ -810,7 +810,22 @@ fn openHall(p:vec3f,n:vec3f,diff:vec3f)->vec3f{
   if(mask<=.0){return vec3f(.0);}
   let direction=vec3f(dot(n.xz,stationAxis),n.y,dot(n.xz,across));
   let field=shedField(q+hallProjection.x*direction,streetFallMap,envFilter);
-  return (f.fittings.x*mask/PI)*diff*field.power*max(.0,1.+2.*dot(field.axis,direction));
+  let matte=diff*max(.0,1.+2.*dot(field.axis,direction));
+  // The probe stores pi times mean radiance and the first moment.
+  // Recover a unit-mean spherical lobe for the varnish and polished
+  // iron. Variance from roughness and finite probe spacing keeps the
+  // lobe finite even next to a single pane. The stationary light
+  // sources themselves are excluded and handled by stationLight.
+  let ray=reflect(-v,n);
+  let r=vec3f(dot(ray.xz,stationAxis),ray.y,dot(ray.xz,across));
+  let m2=clamp(dot(field.axis,field.axis),.00000001,.99999);
+  let m=sqrt(m2);
+  let k=m*(3.-m2)/max(.05,1.-.944*m2+1.25*square(square(rough)));
+  let cosine=clamp(dot(field.axis,r)/m,-1.,1.);
+  let lobe=2.*k*exp(k*(cosine-1.))/(1.-exp(-2.*k));
+  let response=skyResponse((sqrt(vec2f(saturate(dot(n,v)),rough))*31.+.5)/32.);
+  let mirror=(interfaceReflection(f0,vec2f(response.x,square(response.y))))*lobe;
+  return (f.fittings.x*mask/PI)*field.power*(matte+mirror);
 }
 // The same measured sky film and conductor lobe that pick up nearby
 // gaslight also see the hanging arcs. Keep the angular width of the
@@ -2556,7 +2571,7 @@ fn shade(m:Stone,film:ptr<function,f32>,returnY:ptr<function,f32>,front:bool)->v
     let lamps=mountedLamps(receiver,p,n,v,diff,rough,f0,.0,granite||atBridge);
     grate=factor*lamps.grate;
     local+=factor*lamps.room
-      +openHall(p,n,diff)+stationLight(p,n,v,diff,rough,f0);
+      +openHall(p,n,v,diff,rough,f0)+stationLight(p,n,v,diff,rough,f0);
   }else if(dark()){
     // The local illumination channel shows the incident term before
     // contact and lane coverage. Other debug channels never need lamps.

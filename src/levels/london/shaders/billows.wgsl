@@ -67,9 +67,7 @@ fn carbonArc(p:vec3f,lamp:u32,distance2:f32,r:f32)->vec3f{
   if(lamp>=2u){
     light=vec3f(1.39921,1.06298,.58996)/(distance2+.08);
   }
-  let lens=transpose(source.clip)[0].xyz;
-  let lip=sqrt(dot(lens,lens)/(1.+dot(lens,lens)));
-  let opening=smoothstep(lip,lip+.49*(1.-lip),h.w/r);
+  let opening=reflector(lamp,h.w/r);
   if(opening>.0&&h.w>.55){
     let q=h.xyz/h.w;
     let visible=arcClear(p,lamp,ndcToUv(q.xy),q.z,h.w,screens,fluxTap);

@@ -167,7 +167,7 @@ fn steamLight(i:vec3u,j:u32,cloud:vec4f)->vec4f{
       let u=f.arc[lamp].pos.xyz-p;let d2=dot(u,u);
       if(d2>196.){continue;}
       let h=f.arc[lamp].clip*vec4f(p,1.);let c=h.xy/max(.55,h.w);
-      let cone=(1.-smoothstep(.361,.972,dot(c,c)))*smoothstep(.55,.81,h.w);
+      let cone=shadeOpening(lamp,dot(c,c),h.w,.55,sqrt(d2+.000001));
       if(cone>.98){continue;}
       let ray=u*inverseSqrt(d2+.0001);
       let shade=mix(1.,.16,smoothstep(-.05,.42,-ray.y));

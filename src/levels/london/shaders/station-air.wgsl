@@ -145,14 +145,17 @@ fn beamLight(p:vec3f,i:u32,dist:f32)->f32{
   let q=h.xyz/h.w;
   let r2=dot(q.xy,q.xy);
   if(r2>.972){return 0.;}
-  // The crater is a few millimetres wide, so the lip of the shade cuts the cone cleanly.
-  let hood=(1.-smoothstep(.80,.955,r2))*smoothstep(.55,.81,h.w);
+  var hood=0.;
+  if(inShed(i)){
+    hood=shadeOpening(i,r2,h.w,select(.55,.297,i>=yardStart),dist);
+  }else{
+    hood=(1.-smoothstep(.80,.955,r2))*smoothstep(.55,.81,h.w);
+  }
   let cell=ndcToUv(q.xy);
   let live=smokeCoord(i,cell);
   var seen=0.;
   if(i>=yardStart){
     seen=yardTransmission*smallShadow(i,cell,q.z,h.w,lampView,lampTap);
-    seen*=1.-smoothstep(.361,.972,r2);
   }else{
     let uv=(cell+vec2f(vec2u(i&1u,(i>>1u)&1u)))*.5;
     let delta=.61/(f.fittings.y*h.w);
@@ -279,7 +282,7 @@ fn lanternReach(o:vec3f,d:vec3f)->f32{
       let dist=sqrt(d2+.000001);
       let seen=beamLight(p,i,dist);
       if(seen<=.0004){continue;}
-      let edge=square(1.-square(d2*f.arc[i].energy.w));
+      let edge=arcRange(i,d2);
       let veil=exp(-screen.x*smoothstep(screen.y-screen.z,screen.y+screen.z,t)-.0021*t);
       var damp=stationHaze(p);
       // Soot absorbs far more than it returns, so it is seen mostly as the dark between two shafts.

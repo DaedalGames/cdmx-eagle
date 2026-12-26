@@ -4,6 +4,7 @@
 import {furniture,quadList} from './north-wall.js'
 import {shedPoint} from './north-light.js'
 import {waterColumn} from './north-column.js'
+import {trackBed,serviceBed,accessCovers} from './north-way.js'
 import {seats,waitingSeat} from './north-bench.js'
 
 const {cos,sin,PI}=Math
@@ -281,8 +282,12 @@ export function dispatchesAt([name,...items]){
 // The physical stage and the player share the same platform inventory.
 export function platformEquipment(){
   return [...dispatches.map(dispatchesAt),{name:'bay.water',faces:waterColumn()},
-    {name:'island.seats',faces:seats.flatMap(waitingSeat)}]
+    {name:'island.seats',faces:seats.flatMap(waitingSeat)},trackBed(),serviceBed(),accessCovers()]
 }
 export function luggage(){
-  return platformEquipment().map(({name,faces})=>furniture(name,faces))
+  return platformEquipment().map(({name,faces,instances})=>{
+    const piece=furniture(name,faces)
+    if(instances)piece.instances=instances
+    return piece
+  })
 }

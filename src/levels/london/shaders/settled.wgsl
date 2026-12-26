@@ -88,7 +88,7 @@ fn plateRecord(n:vec3f,diff:vec3f,f0:vec3f,rough:f32,contact:f32,N:vec3f,
     roadWeight=roadInside(roadUv(p))*select(1.,.84,mobile);
   }
   let light=mountedLamps(receive,p,n,v,diff,rough,f0,.0,pier);
-  let hall=weight*light.room+openHall(p,n,diff)+stationLight(p,n,v,diff,rough,f0);
+  let hall=weight*light.room+openHall(p,n,v,diff,rough,f0)+stationLight(p,n,v,diff,rough,f0);
   let flux=contact*hall+weight*light.grate*select(contact,1.,mobile);
   if(i32(f.nearby.w)==5){return vec4f(base.rgb+flux,base.a);}
   let c=base.rgb+flux*(1.+.83*f.weather.y*mix(.147,-.128,hour()));

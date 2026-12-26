@@ -25,12 +25,12 @@ fn emitterSeal(i:u32,q:vec3f,d:f32,nl:f32)->f32{
   let xy=fract(pixel-.5);
   let far=mix(mix(a.w,a.z,xy.x),mix(a.x,a.y,xy.x),xy.y);
   if(far<.001){return .0;}
-  let plate=origin+vec2f(2160.,960.)+vec2f(f32(i%56u),f32(i/56u))*64.;
+  let plate=origin+vec2f(f32(streetIris.x),960.)+vec2f(f32(i%streetIris.y),f32(i/streetIris.y))*64.;
   let lit=textureSampleLevel(lampDepth,envFilter,(plate+clamp(64.*uv,vec2f(.51),vec2f(63.49)))/size,.0).x;
   return far*mix(1.,lit,smoothstep(.091,.312,d));
 }
 fn liveBurner(id:u32)->f32{
-  if(id==52u){return 1.+.0047*sin(f.eye.w*33.41);}
+  if(arcBurner(id)){return 1.+.0047*sin(f.eye.w*33.41);}
   let k=f32(id);
   return 1.+.018*sin(7.43*f.eye.w+k)+.023*sin(f.eye.w*(3.67+.57*fract(k*.182))+k*32.41);
 }
