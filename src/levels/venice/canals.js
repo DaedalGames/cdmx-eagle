@@ -53,8 +53,10 @@ import rigCode from './shaders/rig.wgsl?raw'
 import featherCode from './shaders/feather.wgsl?raw'
 import relayCode from '../../native/shaders/relay.wgsl?raw'
 import sunlightSource from './shaders/light.wgsl?raw'
+import reflectance from '../../native/shaders/reflectance.wgsl?raw'
+import dielectric from '../../native/shaders/dielectric.wgsl?raw'
 import {lampMetres} from './candles.js'
-const sunlightCode='const lampMetres='+lampMetres.toFixed(1)+';\n'+sunlightSource
+const sunlightCode='const lampMetres='+lampMetres.toFixed(1)+';\n'+reflectance+dielectric+sunlightSource
 import highlandCode from './shaders/uplands.wgsl?raw'
 import terradoCode from './shaders/terrado.wgsl?raw'
 import pavingCode from './shaders/lajas.wgsl?raw'

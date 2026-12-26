@@ -51,7 +51,9 @@ import rigCode from './shaders/rig.wgsl?raw'
 import featherCode from './shaders/feather.wgsl?raw'
 import relayCode from './shaders/relay.wgsl?raw'
 import {roomCode,openRoomCode,chartFloats,writeCharts} from './room-flux.js'
-import sunlightCode from './shaders/light.wgsl?raw'
+import sunlightSource from './shaders/light.wgsl?raw'
+import reflectance from './shaders/reflectance.wgsl?raw'
+import dielectric from './shaders/dielectric.wgsl?raw'
 import highlandCode from './shaders/uplands.wgsl?raw'
 import terradoCode from './shaders/terrado.wgsl?raw'
 import pavingCode from './shaders/lajas.wgsl?raw'
@@ -79,6 +81,7 @@ const sun=sunlight(globalThis.location?.search)
 // The water and cloud passes cannot see buildings from their inside.
 // Keep their original uniform prefix, as in the depth-only passes.
 const frameCode=frameHeader+skyIrradiance
+const sunlightCode=reflectance+dielectric+sunlightSource
 const wetLight=boundaries+pathCode+compassCode+openRoomCode+sunlightCode
 const lightCode=boundaries+pathCode+compassCode+roomCode+sunlightCode
 const {max,min,round,abs}=Math

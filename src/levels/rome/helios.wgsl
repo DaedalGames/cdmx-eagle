@@ -9,6 +9,7 @@
 @group(0) @binding(9) var dome:texture_2d<f32>;
 @group(0) @binding(10) var skySampler:sampler;
 @group(0) @binding(11) var crossedLight:texture_2d<f32>;
+@group(0) @binding(12) var<storage,read> oil:array<vec4f>;
 
 // Integrate the stratified Cycles air in world metres. Transmission to the
 // angled sun and transmission into the lens have different path lengths.
@@ -130,12 +131,9 @@ fn material(p:vec3f,d:f32,view:vec3f,uv:vec2f,ij:vec2i,seed:f32)->vec3f {
   let F0=select(mix(vec3f(.037),albedo,metal),vec3f(.02037),kind==20u);
   let gloss=info.w*info.w;
   let a2=max(.0006,gloss*gloss);
-  let D=NoH*NoH*(a2-1.)+1.;
-  let dist=a2*INV_PI/(D*D);
+  let dist=ggxDensity(NoH,a2,1e-9);
   let fresnel=F0+(1.-F0)*pow(max(0.,1.-VoH),5.);
-  let ggxL=NoV*sqrt(max(.0001,NoL*NoL*(1.-a2)+a2));
-  let ggxV=max(.001,NoL)*sqrt(max(.0001,NoV*NoV*(1.-a2)+a2));
-  let spec=dist*fresnel*(.5/max(.01,ggxL+ggxV))*max(0.,NoL);
+  let spec=dist*fresnel*(.5/max(.01,smithDenominator(NoV,max(.001,NoL),a2)))*max(0.,NoL);
   let diffuse=albedo*(1.-metal)*INV_PI;
   let direct=(diffuse*incident+spec)*f.sunlight.rgb*f.light.w*ray*above(p.y);
   let upper=.5+.5*n.y;
@@ -145,8 +143,18 @@ fn material(p:vec3f,d:f32,view:vec3f,uv:vec2f,ij:vec2i,seed:f32)->vec3f {
   let contact=.71+.29*light.a;
   let reflection=reflect(-view,n);
   let skySpec=mix(skyFill,sky(reflection),pow(1.-info.w,3.)*smoothstep(-.18,.22,reflection.y));
-  let film=F0+(max(F0,vec3f(1.-gloss))-F0)*pow(1.-NoV,5.);
-  let illum=albedo*skyFill*(1.-metal)+skySpec*film;
+  // The weight of a single mirror ray is unsuitable for broad reflections
+  // along the street. Integrate over the visible GGX normals at this angle.
+  let coat=F0+(max(F0,vec3f(1.-gloss))-F0)*pow(1.-NoV,5.);
+  let response=lightResponse(NoV,info.w);
+  let single=interfaceReflection(F0,response);
+  let lost=max(.0,1.-response.x-response.y);
+  let average=F0+(1.-F0)/21.;
+  let extra=single*lost*average/max(vec3f(.01),1.-lost*average);
+  let flexible=mobile||kind==20u;
+  let film=select(single,coat,flexible);
+  let multiple=select(extra,vec3f(0.),flexible);
+  let illum=albedo*skyFill*(1.-metal)+skySpec*film+skyFill*multiple;
   var rgb=direct+illum*contact*ao;
   if(kind==20u){
      let env=mix(skyFill,sky(reflection),smoothstep(-.08,.12,reflection.y));

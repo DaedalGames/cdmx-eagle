@@ -2,6 +2,9 @@ import {vertexPages} from '../../native/vertex-pages.js'
 import {mat4,vec3} from 'gl-matrix'
 import {attributes as birdData,solarProjection} from '../../native/optics.js'
 import {profiler} from '../../native/device.js'
+import {furnaceSize,integrateInterface} from '../../native/furnace.js'
+import reflectance from '../../native/shaders/reflectance.wgsl?raw'
+import dielectric from '../../native/shaders/dielectric.wgsl?raw'
 import {production} from './people.js'
 import {materialLibrary} from './stock.js'
 import common from './frame.wgsl?raw'
@@ -33,13 +36,13 @@ export async function streetPasses(g,stock,decode) {
   const timing=profiler(g)
   const {guide,city,bird,light:key}=stock
   const [geom,illum,post,art]=await Promise.all([
-    shader('Form and shadow',common+shapes),shader('Morning light',common+light),
+    shader('Form and shadow',common+shapes),shader('Morning light',common+reflectance+dielectric+light),
     shader('Lens and exposure',common+film),materialLibrary(g,stock,decode)
   ])
   const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,U=GPUBufferUsage
   const uniform=[V|F,'uniform'],ro=[V,'read-only-storage'],flt=[F,'float'],depthRead=[F,'depth'],linear=[F,'filtering']
   const rigLayout=layout('Shared rig',[uniform,ro,ro,[F,'float',{viewDimension:'2d-array'}],[F,'float',{viewDimension:'2d-array'}],linear,ro,ro,ro,flt])
-  const litLayout=layout('Surface and air',[uniform,flt,flt,flt,depthRead,depthRead,depthRead,depthRead,[F,'comparison'],flt,linear,flt])
+  const litLayout=layout('Surface and air',[uniform,flt,flt,flt,depthRead,depthRead,depthRead,depthRead,[F,'comparison'],flt,linear,flt,[F,'read-only-storage']])
   const filmLayout=layout('Reconstruction',[uniform,flt,flt,flt,linear,[F,'float',{viewDimension:'3d'}]])
   const gpu=(label,layout,vertex,fragment,depthStencil)=>device.createRenderPipelineAsync({label,layout:pipelineLayout(layout),vertex,fragment,depthStencil})
   const program=(module,entryPoint,buffers=[],constants={})=>({module,entryPoint,buffers,constants})
@@ -89,6 +92,9 @@ export async function streetPasses(g,stock,decode) {
   info.geometry={vertices:city.nv,triangles:city.ne/3,pages:[cityV.length,cityE.length,radiance.length]}
   const frame=new Float32Array(124)
   const globals=buffer('Sun and lens',frame.byteLength,U.UNIFORM|U.COPY_DST)
+  const interfaceLight=new Float32Array(furnaceSize*furnaceSize*4)
+  integrateInterface(interfaceLight)
+  const furnace=buffer('Visible microsurfaces',interfaceLight,U.STORAGE)
   const cast=production(stock.people,buffer,U,g,planes,inside,stock.folkV,stock.folkE,stock.gestures)
   const fabric=sampler(device,'repeat')
   const bindings=radiance.map(light=>group('Shape',rigLayout,[globals,objects,poses,art.plumage,art.stuff,fabric,light,cast.samples,cast.instances,art.masonry]))
@@ -107,7 +113,7 @@ export async function streetPasses(g,stock,decode) {
     const incident=target('Indirect radiance','rgba8unorm')
     const colors=[ink,normal,flow,incident].map(q=>q.createView())
     const source=target('Linear light'),past=[target('Even'),target('Odd')]
-    const mat=group('Sun visibility',litLayout,[globals,ink,normal,flow,depth,...sunlight,cmp,art.dome,readSampler,incident])
+    const mat=group('Sun visibility',litLayout,[globals,ink,normal,flow,depth,...sunlight,cmp,art.dome,readSampler,incident,furnace])
     const average=past.map(t=>group('Temporal history',filmLayout,[globals,source,t,flow,readSampler,art.look]))
     const look=past.map(t=>group('Print',filmLayout,[globals,t,source,flow,readSampler,art.look]))
     pages={colors,depth,source,past,mat,average,look,all:[ink,normal,flow,incident,depth,source,...past]}

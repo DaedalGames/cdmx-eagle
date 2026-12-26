@@ -611,22 +611,6 @@ fn waterIrradiance(p:vec3f,n:vec3f,ng:vec3f,access:vec3f,world:bool)->vec3f{
   }
   return ambient+sunColor()*directSky*reflected*(aperture/PI);
 }
-// Directional albedo of the visible microsurfaces. The white-furnace
-// integral is in unused zw of the light grid. Lookup uses sqrt(cosine)
-// for resolution at a grazing angle. Return single and multiple scatter.
-fn furnace(view:f32,rough:f32,ior:f32)->vec2f{
-  let p=32.*saturate(vec2f(sqrt(view),rough));
-  let at=min(vec2u(p),vec2u(31u));
-  let delta=p-vec2f(at);
-  let j=at.y*33u+at.x;
-  let coefficients=mix(mix(oil[j].zw,oil[j+1u].zw,delta.x),
-                       mix(oil[j+33u].zw,oil[j+34u].zw,delta.x),delta.y);
-  let once=coefficients.x*ior+coefficients.y;
-  let lost=1.-coefficients.x-coefficients.y;
-  let average=ior+(1.-ior)/21.;
-  let extra=once*lost*average/max(.01,1.-lost*average);
-  return vec2f(once,extra);
-}
 // Light along the cone about the specular direction. Broad lobes take
 // the directional response of their own street. Narrower lobes can see
 // a cloud or a dark opening beyond the walls. The sun is integrated by
@@ -794,10 +778,8 @@ fn lighting(p:vec3f,n:vec3f,ng:vec3f,v:vec3f,base:vec3f,rough:f32,ao:f32,id:u32,
   irradianceMask=saturate(vec2f(vis,.829*dome+.171*access.x));
   let r2=max(.022,rough*rough);
   let a=r2*r2;
-  let d=a/(PI*max(.000001,square(nh*nh*(a-1.)+1.)));
-  let gv=abs(nl)*sqrt(nv*nv*(1.-a)+a);
-  let gl=nv*sqrt(nl*nl*(1.-a)+a);
-  let geom=.5/max(.0001,gv+gl);
+  let d=ggxDensity(nh,a,.000001);
+  let geom=.5/max(.0001,smithDenominator(nv,nl,a));
   // The water film on a hull has a different normal-incidence
   // reflectance to a fired pot, green leaf or the cornea.
   let wetWood=id==55u;

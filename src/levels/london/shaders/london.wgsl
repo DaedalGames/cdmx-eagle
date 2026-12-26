@@ -485,9 +485,8 @@ fn distribution(n:vec3f,v:vec3f,l:vec3f,rough:f32,f0:vec3f)->vec3f{
   let h=unit(v+l);let nh=saturate(dot(h,n));let hv=saturate(dot(h,v));
   let F=mix(f0,vec3f(1.),pow5(1.-hv));
   let a2=square(max(.0064,square(rough)));
-  let den=square(nh)*(a2-1.)+1.;
-  let D=a2/(PI*max(1e-8,square(den)));
-  let V=.5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)+1e-7);
+  let D=ggxDensity(nh,a2,1e-8);
+  let V=.5/(smithDenominator(nv,nl,a2)+1e-7);
   return min(vec3f(12.),F*D*V*nl);
 }
 // Vector irradiance of an edge of the opening, on the receiving
@@ -1362,7 +1361,7 @@ fn pitchedLight(p:vec3f,v:vec3f,N:vec3f,n:vec3f,alb:vec3f,metal:f32,wet:f32,roug
   let response=skyResponse((sqrt(vec2f(nv,rough))*31.+.5)/32.);
   let outer=mix(.037,.0204,saturate(wet*(1.-metal)*(.33+.67*saturate(N.y+.22))));
   let f0=mix(vec3f(outer),alb,metal);
-  let spec=f0*response.x+square(response.y);
+  let spec=interfaceReflection(f0,vec2f(response.x,square(response.y)));
   let ray=reflect(-v,n);
   let visible=mix(background,saturate(1.44*parishSkyline(q.sky,ray)),q.held);
   let environment=mix(vec3f(.0014,.0013,.00143),wetSky(p,ray,rough),visible*smoothstep(-.33-.2*rough,.34+.2*rough,ray.y));
@@ -2372,7 +2371,7 @@ fn shade(m:Stone,film:ptr<function,f32>,returnY:ptr<function,f32>,front:bool)->v
   // used for the beam. Spread the grazing views over the first columns.
   let optical=(sqrt(vec2f(nv,rough))*31.+.5)/32.;
   let response=skyResponse(optical);
-  let spec=f0*response.x+square(response.y);
+  let spec=interfaceReflection(f0,vec2f(response.x,square(response.y)));
   // The walls of the wards, clear of the cathedral and its own light.
   var wardWall=0.;
   if(weathered&&!paved&&!roofing&&!slate&&!casement&&!articulated){
