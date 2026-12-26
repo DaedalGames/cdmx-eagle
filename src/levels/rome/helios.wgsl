@@ -181,7 +181,8 @@ fn haze(c:vec3f,d:f32,view:vec3f,uv:vec2f)->vec3f {
   let delta=p-f.eye.xyz;
   let d=length(delta);let direction=unit(delta);
   let seed=noise12(i.pixel.xy+f.clock.y*5.31);
-  if(z<.000001){return vec4f(haze(sky(direction),6000.,direction,i.uv),5999.);}
+  // Reversed depth clears to zero. Nonzero depths can be distant hills.
+  if(z==0.){return vec4f(haze(sky(direction),f.optic.z,direction,i.uv),f.optic.z);}
   let c=material(p,d,-direction,i.uv,ij,seed);
   return vec4f(haze(c,d,direction,i.uv),d);
 }

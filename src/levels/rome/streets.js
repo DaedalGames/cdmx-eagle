@@ -179,7 +179,9 @@ export async function streetPasses(g,stock,decode) {
     if(cut)sample=0
     const step=opts.fixedJitter??sample%8
     const delta=opts.sharp||raw?[0,0]:jitter[step]
-    camera.aspect=width/height;camera.far=6000;camera.near=.077
+    // The flight sees the ridges beyond the city. Keep the near limit
+    // for the colonnades and preserve the full reversed depth range.
+    camera.aspect=width/height;camera.far=42000;camera.near=.077
     camera.update(delta[0]*2/width,delta[1]*2/height)
     const focus=root.position.array(),eye=camera.position.array()
     const ahead=camera.getWorldDirection().array()

@@ -15,7 +15,7 @@ fn readAt(ij:vec2i)->vec3f{return textureLoad(source,ij,0).rgb;}
   let distance=viewDepth(z);
   let flow=textureLoad(motion,pos,0);
   var vector=vec4f(flow.xyz,max(.0,flow.w));
-  if(z<.000001){
+  if(z==0.){
     let last=f.previous*vec4f(unproject(i.uv,0.),1.);
     vector=vec4f(toUV(last)-i.uv,f.optic.z,0.);
   }
