@@ -11,7 +11,7 @@ import {isolateScreen} from './screen-plane.js'
 import {projectors,apertureJitter,reelSampling,slantRain,incidentRain} from './projectors.js'
 import {cityClips,putCityMaps} from './city-sun.js'
 import {STRIDE} from '../../native/materials.js'
-import {surfaceProgramsFor} from './dressing.js'
+import {streetPrograms} from './dressing.js'
 import {roadClip} from './street-canopy.js'
 import {reflectedPaving} from './cartway-mask.js'
 import {streetView} from './cartway-mirror.js'
@@ -109,29 +109,30 @@ export async function renderer(gpu,meshes,images,camera,eagle,city,loading=()=>{
   const surfaceTargets=[...directTargets,hdr,hdr]
   const finishesLayout=layout('Settled stone',[...Array(12).fill(null),[F,'float',{viewDimension:'3d'}],[F,'float'],[F,'float'],[F,'depth'],[F,'float']])
   const lightOnStone=pipeline('Light on settled stone',world,pipelineLayout(globals,light,finishesLayout),'full','gasImage',[hdr])
-  const streets=Promise.resolve(meshes).then(async scene=>{
-    mark('surfacesStart')
-    // The cables add a live mesh. Include it before deriving the city's
-    // complete set of material programs for both views.
+  mark('surfacesStart')
+  const quays=Promise.resolve(meshes).then(async scene=>{
+    // Append the live cable mesh before assigning material programs.
     const updateTows=ropes(gpu,scene)
-    const finishes=surfaceProgramsFor(scene.objects)
-    function scenery(label,entry,outputs){
-      return Promise.all(finishes.map(({bits,twoSided})=>pipeline(label+' · '+bits+(twoSided?' both':''),
-        world,cityLayout,entry==='reflected'?mirrorVertex:'slab',entry,outputs,reversed,attributes,twoSided,{materialSet:bits})))
-    }
+    mark('streetGeometry')
     const impounded=!!scene.basins?.length
-    const enclosed=impounded?Promise.all([
+    const [dockDepth,dockLight]=impounded?await Promise.all([
       pipeline('St Katharine waterline',world,depthLayout,'quayCut','lockDepth',surfaceTargets,reversed,attributes),
       pipeline('Reflection inside the gates',world,lakeLayout,'quayCut','retained',directTargets,
         {...reversed,depthCompare:'equal',depthWriteEnabled:false},attributes)
     ]):[]
-    const [cityPass,mirrorPass,[dockDepth,dockLight]]=await Promise.all([
-      scenery('London','street',surfaceTargets),
-      scenery('Reflected city','reflected',reflectedTargets),
-      enclosed
+    return {scene,impounded,dockDepth,dockLight,updateTows}
+  })
+  const views=streetPrograms(quays.then(({scene})=>scene.objects),(bits,twoSided)=>{
+    const suffix=' · '+bits+(twoSided?' both':'')
+    const constants={materialSet:bits}
+    return Promise.all([
+      pipeline('London'+suffix,world,cityLayout,'slab','street',surfaceTargets,reversed,attributes,twoSided,constants),
+      pipeline('Reflected city'+suffix,world,cityLayout,mirrorVertex,'reflected',reflectedTargets,reversed,attributes,twoSided,constants)
     ])
+  })
+  const streets=Promise.all([quays,views]).then(([dock,programs])=>{
     mark('surfaces')
-    return {scene,cityPass,mirrorPass,impounded,dockDepth,dockLight,updateTows}
+    return {...dock,...programs}
   })
   const fixed=Promise.all([
     pipeline('Raking sun',world,depthLayout,'solarDepth',null,[],slope,attributes),

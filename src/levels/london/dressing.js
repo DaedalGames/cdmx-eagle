@@ -45,10 +45,10 @@ export function surfaceBits(m){
   return (m.tile?1:0)|(d===3?2:0)|(d===7||d===8||d===4&&!m.tile?4:0)|
     (d===6?8:0)|(m.town>=0?16:0)|(surfaceCode(m)<-1.5?32:0)
 }
+const groups=[0,1,5,19,43,63]
 export function surfaceProgramsFor(objects){
   // A few supersets limit program switches. Each bit only permits work,
   // it never forces the material to take that path.
-  const groups=[0,1,5,19,43,63]
   const present=new Map()
   for(const o of objects){
     const required=o.surfaceBits
@@ -68,6 +68,26 @@ export function surfaceProgramsFor(objects){
     o.surfaceProgram=present.get(key).index
   }
   return Array.from(present.values())
+}
+// Compile the survey's material families while its vertex pages travel.
+// The final object list still decides the exact programs AND their order.
+// A new combination of material and sidedness goes through the same cache.
+// This cache belongs to one load and never retains an old device.
+export async function streetPrograms(objects,compile){
+  const pairs=new Map()
+  function prepare(bits,twoSided){
+    const key=2*bits+Number(twoSided)
+    if(!pairs.has(key))pairs.set(key,compile(bits,twoSided))
+    return pairs.get(key)
+  }
+  const ready=Promise.all([
+    ...[...groups,131,513].map(bits=>prepare(bits,false)),
+    ...[0,1,5,319].map(bits=>prepare(bits,true))
+  ])
+  const ordered=Promise.resolve(objects).then(list=>
+    Promise.all(surfaceProgramsFor(list).map(({bits,twoSided})=>prepare(bits,twoSided))))
+  const [views]=await Promise.all([ordered,ready])
+  return {cityPass:views.map(v=>v[0]),mirrorPass:views.map(v=>v[1])}
 }
 export function fixedYard(o,blob){
   if(!o.min||o.min[0]<390||o.min[1]<8.2||o.instances||o.actors||o.performers||o.rig!=null)return false
