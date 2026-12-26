@@ -1,3 +1,4 @@
+const isolateVanes=true;
 // Feed the original edge-aware temporal resolve with the current colour and
 // its companion depth. Wing and water have reserved tags in the native code.
 @group(1) @binding(6) var medium:texture_3d<f32>;
@@ -90,7 +91,6 @@ fn sampleAir(uv:vec2f,radial:f32,z:f32)->vec4f{
   // Reflectance is a shading input only. Temporal weights must see
   // the original static geometry tag, even under a bright reflection.
   let vector=vec4f(motionSample.xyz,max(.0,motionSample.w));
-  let feather=abs(vector.w-.0625)<.003;
   let ao=select(contactVis(pos,depth),1.,vector.w>.7);
   let surfaceLight=current.rgb;
   let radial=length(vec3f((v.h.xy-.5*f.screen.xy)/f.optic.x,1.))*depth;
@@ -102,3 +102,5 @@ fn sampleAir(uv:vec2f,radial:f32,z:f32)->vec4f{
   let rope=textureLoad(threads,pos,0);
   scale*=1.-rope.a;
   offsetLight=offsetLight*(1.-rope.a)+rope.rgb;
+  return harbourFilm(pos,v.uv,depth,vector,surfaceLight,scale,offsetLight);
+}

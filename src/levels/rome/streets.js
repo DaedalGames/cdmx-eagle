@@ -1,3 +1,4 @@
+import {writeJitter} from '../../native/jitter.js'
 import {vertexPages} from '../../native/vertex-pages.js'
 import {mat4,vec3} from 'gl-matrix'
 import {attributes as birdData,solarProjection} from '../../native/optics.js'
@@ -15,6 +16,7 @@ import {materialLibrary} from './stock.js'
 import common from './frame.wgsl?raw'
 import shapes from './shape.wgsl?raw'
 import light from './helios.wgsl?raw'
+import reconstruction from '../../native/shaders/temporal.wgsl?raw'
 import film from './emulsion.wgsl?raw'
 
 const buffers=(stride,entries)=>[{arrayStride:stride,attributes:entries.map(([offset,format],shaderLocation)=>({offset,format,shaderLocation}))}]
@@ -42,7 +44,7 @@ export async function streetPasses(g,stock,decode) {
   const {guide,city,bird,light:key}=stock
   const [geom,illum,post,art,airModule]=await Promise.all([
     shader('Form and shadow',common+shapes),shader('Morning light',common+stratum+phase+reflectance+dielectric+light),
-    shader('Lens and exposure',common+film),materialLibrary(g,stock,decode),
+    shader('Lens and exposure',common+stratum+reconstruction+film),materialLibrary(g,stock,decode),
     shader('Dust in the portico',common+stratum+phase+limits+airCode)
   ])
   const V=GPUShaderStage.VERTEX,F=GPUShaderStage.FRAGMENT,U=GPUBufferUsage
@@ -52,11 +54,13 @@ export async function streetPasses(g,stock,decode) {
   const C=GPUShaderStage.COMPUTE
   const airLayout=layout('Street atmosphere',[[C,'uniform'],[C,'depth'],[C,'depth'],[C,'depth'],[C,'comparison'],
     [C,'write-only',{format:'rgba16float',viewDimension:'3d'}],[C,'float'],[C,'filtering']])
-  const dust=new URLSearchParams(globalThis.location?.search).get('dust')==='off'?0:1
+  const options=new URLSearchParams(globalThis.location?.search)
+  const dust=options.get('dust')==='off'?0:1
+  const raw=options.get('reconstruction')==='off'
   const trail=device.createTexture({label:'Street levels and foot traffic',size:[streetWidth,streetWidth],
     format:'rg8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
   device.queue.writeTexture({texture:trail},footprints(stock.people),{bytesPerRow:streetWidth*2},[streetWidth,streetWidth])
-  const filmLayout=layout('Reconstruction',[uniform,flt,flt,flt,linear,[F,'float',{viewDimension:'3d'}]])
+  const filmLayout=layout('Reconstruction',[uniform,flt,flt,flt,linear,[F,'float',{viewDimension:'3d'}],depthRead])
   const gpu=(label,layout,vertex,fragment,depthStencil)=>device.createRenderPipelineAsync({label,layout:pipelineLayout(layout),vertex,fragment,depthStencil})
   const program=(module,entryPoint,buffers=[],constants={})=>({module,entryPoint,buffers,constants})
   const fragment=(module,entryPoint,...formats)=>({module,entryPoint,targets:formats.map(format=>({format}))})
@@ -104,7 +108,7 @@ export async function streetPasses(g,stock,decode) {
   })
   const objects=buffer('Marble placements',matrices,U.STORAGE)
   info.geometry={vertices:city.nv,triangles:city.ne/3,pages:[cityV.length,cityE.length,radiance.length]}
-  const frame=new Float32Array(124)
+  const frame=new Float32Array(128)
   const globals=buffer('Sun and lens',frame.byteLength,U.UNIFORM|U.COPY_DST)
   const interfaceLight=new Float32Array(furnaceSize*furnaceSize*4)
   integrateInterface(interfaceLight)
@@ -132,8 +136,8 @@ export async function streetPasses(g,stock,decode) {
       usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.STORAGE_BINDING})
     const air=group('Criss-crossing shadows',airLayout,[globals,depth,sunlight[0],sunlight[1],cmp,medium,trail,readSampler])
     const mat=group('Sun visibility',litLayout,[globals,ink,normal,flow,depth,...sunlight,cmp,art.dome,readSampler,incident,furnace,medium])
-    const average=past.map(t=>group('Temporal history',filmLayout,[globals,source,t,flow,readSampler,art.look]))
-    const look=past.map(t=>group('Print',filmLayout,[globals,t,source,flow,readSampler,art.look]))
+    const average=past.map(t=>group('Temporal history',filmLayout,[globals,source,t,flow,readSampler,art.look,depth]))
+    const look=past.map(t=>group('Print',filmLayout,[globals,t,source,flow,readSampler,art.look,depth]))
     pages={colors,depth,source,past,mat,average,look,nx,ny,air,all:[ink,normal,flow,incident,depth,source,medium,...past]}
     prevT=-100
   }
@@ -169,7 +173,7 @@ export async function streetPasses(g,stock,decode) {
     const cut=opts.cut||t<prevT||Math.abs(t-prevT)>.17
     if(cut)sample=0
     const step=opts.fixedJitter??sample%8
-    const delta=opts.sharp?[0,0]:jitter[step]
+    const delta=opts.sharp||raw?[0,0]:jitter[step]
     camera.aspect=width/height;camera.far=6000;camera.near=.077
     camera.update(delta[0]*2/width,delta[1]*2/height)
     const focus=root.position.array(),eye=camera.position.array()
@@ -179,8 +183,9 @@ export async function streetPasses(g,stock,decode) {
       lightView(focus,key.sun,3.03,sizes[2],5.71)]
     frame.set(camera.matrix);frame.set(camera.inverse,16);frame.set(cut?camera.matrix:oldCamera,32)
     for(let i=0;i<3;i++)frame.set(sh[i],48+16*i)
-    frame.set([...eye,t,...key.sun,key.power,...key.tint,2**key.exposure,width,height,1/width,1/height,...focus,1,cut?t:prevT,sample%64,cut?0:1,key.sky,
+    frame.set([...eye,t,...key.sun,key.power,...key.tint,2**key.exposure,width,height,1/width,1/height,...focus,1,cut?t:prevT,sample%64,raw?-1:cut?0:1,key.sky,
       height*.5/Math.tan(camera.fov*Math.PI/360),vec3.distance(eye,focus),camera.far,dust],96)
+    writeJitter(camera,frame,124,!cut)
     g.write(globals,frame)
     g.write(poses,palette);g.write(poses,cut?palette:oldBones,palette.byteLength)
     cast.plan(t,cut?t:prevT,eye,sh,camera.matrix)

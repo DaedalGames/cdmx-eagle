@@ -98,7 +98,7 @@ fn material(p:vec3f,d:f32,view:vec3f,uv:vec2f,ij:vec2i,seed:f32)->vec3f {
   let info=textureLoad(slope,ij,0);
   let n=unit(info.xyz*2.-1.);
   let props=textureLoad(flow,ij,0);
-  let metal=props.z;
+  let metal=max(.0,-props.w);
   let sun=f.light.xyz;
   let NoL=dot(n,sun);let NoV=max(.017,dot(n,view));
   let h=unit(sun+view);
@@ -106,7 +106,7 @@ fn material(p:vec3f,d:f32,view:vec3f,uv:vec2f,ij:vec2i,seed:f32)->vec3f {
   let trans=kind==10u||kind==14u||kind==26u;
   let incident=select(max(NoL,0.),.75*max(NoL,0.)+.31*max(-NoL,0.),trans);
   let ray=sunlight(p,n,d);
-  let ao=visibility(p,n,uv,d,seed)*props.w;
+  let ao=visibility(p,n,uv,d,seed);
   let F0=select(mix(vec3f(.037),albedo,metal),vec3f(.02037),kind==20u);
   let gloss=info.w*info.w;
   let a2=max(.0006,gloss*gloss);
@@ -119,7 +119,7 @@ fn material(p:vec3f,d:f32,view:vec3f,uv:vec2f,ij:vec2i,seed:f32)->vec3f {
   let light=textureLoad(crossedLight,ij,0);
   let mobile=kind==26u||kind==27u;
   let skyFill=select(1.6*light.rgb*light.rgb,mix(vec3f(.134,.093,.054),vec3f(.219,.241,.324),upper),mobile);
-  let contact=.71+.29*light.a;
+  let contact=light.a;
   let reflection=reflect(-view,n);
   let skySpec=mix(skyFill,sky(reflection),pow(1.-info.w,3.)*smoothstep(-.18,.22,reflection.y));
   // The weight of a single mirror ray is unsuitable for broad reflections

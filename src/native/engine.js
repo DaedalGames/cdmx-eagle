@@ -1,3 +1,4 @@
+import {writeJitter} from './jitter.js'
 import {skySurvey} from './sky-cache.js'
 import {waterContact} from './water-contact.js'
 import {lakeSpectrum} from './lake-spectrum.js'
@@ -546,8 +547,7 @@ async function buildRenderer(gpu,sceneReady){
     frame.set([focal,camera.near,camera.far,history?jitter:0],152)
     frame.set([controls.contact,controls.sharpness,controls.shutter,controls.glow],156)
     camera.update((halton(history%16+1,2)-.5)*2*jitter/W,(halton(history%16+1,3)-.5)*2*jitter/H)
-    const ox=-.5*camera.projection[8],oy=.5*camera.projection[9]
-    frame.set([ox-frame[162],oy-frame[163],ox,oy],160)
+    writeJitter(camera,frame,160)
     frame.set([controls.gi,controls.sky,controls.bounce,controls.bias],164)
     frame.set([controls.penumbra,controls.shafts,controls.aerosol,controls.grade],168)
     frame.set([controls.ripples,controls.reedWater,controls.reflectivity,controls.fetch],172)

@@ -1,18 +1,7 @@
-@group(1) @binding(0) var source:texture_2d<f32>;
-@group(1) @binding(1) var mainDepth:texture_depth_2d;
-@group(1) @binding(2) var motion:texture_2d<f32>;
-@group(1) @binding(3) var ambient:texture_2d<f32>;
-@group(1) @binding(4) var prior:texture_2d<f32>;
-@group(1) @binding(5) var linearSampler:sampler;
-@group(1) @binding(6) var medium:texture_3d<f32>;
-@group(1) @binding(7) var nearbyPlane:texture_2d<f32>;
-@group(1) @binding(8) var material:texture_2d<u32>;
-@group(1) @binding(9) var waterHeight:texture_3d<f32>;
-@group(1) @binding(10) var rising:texture_2d<f32>;
 // Accumulate in a luminance/chroma basis with compressed highlight range.
 // A hot water sample or sun glint cannot dominate the next several frames.
 fn perceptual(c:vec3f)->vec3f{
-  let q=sqrt(clamp(c,vec3f(0.),vec3f(64.)));
+  let q=sqrt(clamp(c,vec3f(0.),vec3f(historyCeiling())));
   return vec3f(dot(q,vec3f(.25,.5,.25)),(q.r-q.b)*.5,dot(q,vec3f(-.25,.5,-.25)));
 }
 fn energy(c:vec3f)->vec3f{
@@ -72,98 +61,6 @@ fn interpolateHistory(uv:vec2f,bird:bool,z:f32)->HistorySample{
   sum+=textureSampleLevel(prior,linearSampler,vec2f(center.x,right.y),0.).rgb*(w12.x*w3.y);
   return HistorySample(sum/(w12.y+w12.x-w12.x*w12.y),abs(sharp.a),1.);
 }
-fn contactVis(pos:vec2i,depth:f32)->f32{
-  if(depth>247.){return 1.;}
-  var sum=0.;var weight=.00001;
-  let base=pos>>vec2u(1);
-  let frac=vec2f(pos&vec2i(1))*.5;
-  let inv=1./max(.032,.009*depth);
-  for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
-    let o=vec2i(x,y);
-    let q=textureLoad(ambient,clamp(base+o,vec2i(0),vec2i(textureDimensions(ambient))-1),0).xy;
-    let d=vec2f(o)-frac;
-    let w=1./(1.+2.1*dot(d,d)+square((q.y-depth)*inv));
-    sum+=w*(1.-q.x);
-    weight+=w;
-  }}
-  return 1.-sum/weight;
-}
-// Lift half-resolution incident light back onto the full-resolution
-// surface. Compare depth and orientation before accepting a sample.
-fn reconstruct(pixel:vec2i,z:f32,n:vec3f)->vec4f{
-  let origin=pixel>>vec2u(1);
-  let fraction=vec2f(pixel&vec2i(1))*.5;
-  let stride=1./max(.014,.00671*z);
-  var energy=vec4f(0.);
-  var mass=.0001;
-  for(var j=-1;j<=1;j++){
-    for(var i=-1;i<=1;i++){
-      let off=vec2i(i,j);
-      let at=clamp(origin+off,vec2i(0),vec2i(textureDimensions(nearbyPlane))-1);
-      let plane=textureLoad(nearbyPlane,at,0);
-      let q=textureLoad(ambient,at,0);
-      let delta=vec2f(off)-fraction;
-      let w=.067+.933*square(saturate(dot(n,plane.xyz)));
-      let weight=w/(1.+square((plane.w-z)*stride)+2.174*dot(delta,delta));
-      mass+=weight;
-      energy+=weight*q;
-    }
-  }
-  return energy/max(.166,mass);
-}
-// Close the light leaks below the minimum penumbra of the first
-// cascade. Integrate only the sun contribution, with a finite occluder
-// thickness so the foreground cannot cast a long stripe into the view.
-fn sunContact(pixel:vec2f,depth:f32,n:vec3f)->f32{
-  let facing=dot(n,f.sun.xyz);
-  if(facing<=.027||depth>=22.){return 0.;}
-  let light=f.clip*vec4f(f.sun.xyz,0.);
-  let step=light.xy*(.5*f.screen.xy*vec2f(1.,-1.))+(.5*f.screen.xy-pixel)*light.w;
-  let footprint=depth/f.optic.x;
-  let extent=.174+4.37*footprint;
-  let thickness=.061+2.*footprint;
-  let minGap=.00173+footprint*min(2.741,.68/max(.19,facing));
-  let offset=.071+.906*ig(pixel+f.sun.w%16.);
-  var best=0.;
-  for(var i=0;i<8;i++){
-    let t=(f32(i)+offset)/8.;
-    let dist=(.369*t+.631*t*t)*extent;
-    let z=depth+dist*light.w;
-    let q=vec2i(pixel+step*(dist/z));
-    let hit=viewDepth(textureLoad(mainDepth,q,0));
-    let diff=z-hit;
-    let contact=smoothstep(minGap,minGap*1.91,diff)*(1.-smoothstep(.58*thickness,thickness,diff));
-    best=max(best,contact*(1.-.472*t*t));
-  }
-  return best*(1.-smoothstep(12.,22.,depth))*smoothstep(.027,.23,facing);
-}
-// Integrate short paths below skin in millimetres. Removing one
-// factor of sqrt(albedo) on the way in and restoring it at exit
-// retains high frequency pigment. Reject cloth and gaps in depth.
-fn scatter(pixel:vec2i,z:f32,center:vec3f,albedo:vec3f)->vec3f{
-  let turn=mat2x2f(-.7373689,.6754903,-.6754903,-.7373689);
-  let phase=6.283185*fract(f.sun.w*.618034);
-  var axis=vec2f(cos(phase),sin(phase));
-  var energy=center*.683;
-  var amount=vec3f(.683);
-  let mm=.001*f.optic.x/z;
-  for(var k=0u;k<14u;k++){
-    let t=(f32(k)+.5)/14.;
-    let r=.737+t*t*11.841;
-    let q=pixel+vec2i(round(axis*r*mm));
-    axis=turn*axis;
-    let m=textureLoad(material,q,0);
-    if(unpack4x8snorm(m.y).w>=0.){continue;}
-    let dz=1000.*(viewDepth(textureLoad(mainDepth,q,0))-z);
-    let dist=sqrt(r*r+.582*dz*dz);
-    let weight=exp(-dist*vec3f(.384,.722,.936));
-    let color=textureLoad(source,q,0).rgb;
-    let a=unpack4x8unorm(m.x).rgb;
-    energy+=weight*color*(albedo+.077)/(a+.077);
-    amount+=weight;
-  }
-  return mix(center,energy/amount,vec3f(.671,.413,.319)*f.softness.y);
-}
 // A pixel on a silhouette may see the near layer on one exposure and
 // the far layer on the next. Track the near layer's own velocity through
 // both. Use the coverage in the previous film even at a partial sample,
@@ -210,139 +107,24 @@ fn boundaryHistory(pos:vec2i,uv:vec2f,z:f32,flow:vec4f)->Boundary{
   return Boundary(rgb,weight,discontinuity);
 }
 
-@fragment fn resolve(v:Screen)->@location(0) vec4f{
-  let pos=vec2i(v.h.xy);
-  let current=textureLoad(source,pos,0);
-  let depth=viewDepth(textureLoad(mainDepth,pos,0));
-  let vector=textureLoad(motion,pos,0);
+// Measure the nearest and farthest layers before combining exposures.
+// Depth is camera-space range along the optical axis in metres. Motion
+// supplies UV displacement, previous axial depth and a coverage class.
+// The level computes the visible radiance for this pixel and the linear
+// transform to apply to neighbouring samples in the same footprint.
+fn reconstructFilm(pos:vec2i,coords:vec2f,depth:f32,vector:vec4f,hdr:vec3f,
+                   scale:vec3f,offsetLight:vec3f,retention:f32,crossing:f32)->vec4f{
   let feather=abs(vector.w-.0625)<.003;
-  var ao=1.;
-  var bounce=vec3f(0.);
-  var surfaceLight=current.rgb;
-  let response=select(.922,current.a,current.a>=.0);
-  if(f.nearby.x<=.0){
-    ao=mix(1.,contactVis(pos,depth),response);
-  }else if(depth<196.){
-    let data=textureLoad(material,pos,0);
-    let water=abs(current.a-.61)<.002;
-    let n=select(unpack4x8snorm(data.y).xyz,vec3f(0.,1.,0.),water);
-    let coeff=select(unpack4x8unorm(data.x),vec4f(.121,.176,.163,.569),water);
-    if(depth<6.5&&unpack4x8snorm(data.y).w<0.&&!water&&f.softness.y>0.){
-      surfaceLight=scatter(pos,depth,current.rgb,coeff.rgb);
-    }
-    let light=reconstruct(pos,depth,n);
-    let occlusion=saturate(light.w);
-    let affect=f.nearby.x*response;
-    let shade=exp(-1.316*occlusion*f.post.x);
-    ao=mix(1.,shade,affect*(.161+.839*coeff.a));
-    if(!water&&f.softness.x>0.&&coeff.a<.97&&depth<22.){
-      let blocked=sunContact(v.h.xy,depth,n);
-      ao*=1.-select(.792,.392,unpack4x8snorm(data.y).w<0.)*f.softness.x*(1.-coeff.a)*blocked;
-    }
-    bounce=light.rgb*(coeff.rgb*coeff.rgb)*(f.nearby.y*affect);
-    if(!feather&&!water){
-      // A blocked direction can be filled by a secondary reflection
-      // on the blocker itself. Retain direct sunlight, integrate the
-      // first reflection with the solid angle already in light.rgb and
-      // sum higher bounces over the two diffuse surfaces. A warm wall
-      // returns more red than blue. Contacts still approach full black
-      // as a crevice closes and both escape probabilities disappear.
-      let pigment=coeff.rgb*coeff.rgb;
-      let sourceY=dot(light.rgb,luminance);
-      let lining=light.rgb/(.044+occlusion+sourceY);
-      let occluder=mix(vec3f(.312,.242,.182),lining,saturate(2.12*occlusion));
-      let paths=vec3f(1.)/(1.-min(.77*occlusion*pigment*occluder,vec3f(.669)));
-      let mask=saturate(affect*coeff.a);
-      let aperture=pow(max(.0001,1.-occlusion),.539*f.post.x);
-      let escaping=mix(1.,aperture,mask);
-      let contact=ao/mix(1.,shade,affect*(.161+.839*coeff.a));
-      ao=escaping*contact;
-      bounce=paths*light.rgb*pigment*(1.31*f.nearby.y*affect);
-      bounce+=(paths-1.)*surfaceLight*ao*coeff.a;
-    }
-    if(f.nearby.w==1.){return vec4f(vec3f(ao),depth);}
-    if(f.nearby.w==2.){return vec4f(6.*bounce,depth);}
-    if(f.nearby.w==3.){return vec4f(.5+.5*n,depth);}
-  }
-  let radial=length(vec3f((v.h.xy-.5*f.screen.xy)/f.optic.x,1.))*depth;
-  // The clear sky includes the upper atmosphere. Stop at a visible
-  // bank of cloud before reaching the end of the valley.
-  var rayEnd=radial;
-  if(depth>.9997*f.optic.z){
-    let ray=unit(projectBack(v.uv,.00031)-f.eye.xyz);
-    let cover=1.-angularSky(ray).a;
-    let h=mix(1028.,STORM_BASE+68.,smoothstep(.06,.89,cover));
-    rayEnd=clamp((h-f.eye.y)/max(.018,ray.y),22.,AIR_END);
-  }
-  let uvw=vec3f(v.uv,airSlice(rayEnd));
-  // Reconstruct inscattering with a compact tent in angle. Each lookup
-  // ends at this pixel's own distance, never its neighbour's surface.
-  let fogRadius=.397-.174*smoothstep(89.,237.,radial)-.106*(1.-smoothstep(.219,.551,f.sun.y));
-  let fogWidth=vec3f(fogRadius,fogRadius,0.)/vec3f(textureDimensions(medium));
-  let crossWidth=fogWidth*vec3f(-1.,1.,0.);
-  let skyPath=(textureSampleLevel(medium,linearSampler,uvw+fogWidth,0.)
-              +textureSampleLevel(medium,linearSampler,uvw-fogWidth,0.)
-              +textureSampleLevel(medium,linearSampler,uvw+crossWidth,0.)
-              +textureSampleLevel(medium,linearSampler,uvw-crossWidth,0.))*.25;
-  let air=mix(vec4f(0.,0.,0.,1.),skyPath,saturate(f.air.y));
-  // Store green transmittance in the volume. Recover the weaker
-  // long-wave extinction and stronger short-wave extinction from it.
-  let path=smoothstep(116.,1618.,rayEnd);
-  let transmission=pow(vec3f(max(.000004,air.a)),1.+path*vec3f(-.098,0.,.164));
-  var scale=ao*transmission;
-  var offsetLight=bounce*air.a+air.rgb;
-  if(f.eye.y<.36){
-    // The floor, submerged materials and interface already integrated
-    // their actual water paths. Remove only the air column and secondary
-    // screen-space response behind this layer.
-    let ray=unit(projectBack(v.uv,.013)-f.eye.xyz);
-    let lens=1.-smoothstep(-.017,.013,portDistance(waterHeight,linearSampler,ray));
-    let water=abs(current.a-.61)<.002||abs(current.a-.928)<.002;
-    // Apply the same correction to all taps for the jitter filter.
-    // Otherwise the surrounding dry pixels project an aerial silhouette
-    // onto the lake, even with the camera completely below the surface.
-    // The occlusion and bounce belong to the solid at the end of the
-    // ray, never to the column of light in front of it. The latter is
-    // just about all we see at the range of a wall across the canal.
-    let visibility=select(exp(-.241*radial)*(1.-smoothstep(10.,17.,radial)),.0,water);
-    surfaceLight=mix(surfaceLight,current.rgb,lens*(1.-visibility));
-    scale=mix(scale,vec3f(mix(1.,ao,.369*visibility)),lens);
-    offsetLight=mix(offsetLight,.286*visibility*bounce,lens);
-  }
-  // Integrate the column in front of the opaque and reflected light.
-  // Contact, crevice shadows and diffuse return belong to the receiver.
-  // A dark leaf behind white steam must not paint black specks on it.
-  var plume=textureLoad(rising,pos,0);
-  if(plume.a>.001){
-    // Suppress the stratified integration pattern without blurring
-    // the receiver. Never carry smoke over a wing or a nearer surface
-    // that has zero coverage. Half-pixel taps blend nine neighbouring
-    // ray integrals. The filter follows the actual sensor offset.
-    let radius=vec2f(.641)/f.screen.xy;
-    let crossRadius=vec2f(radius.x,-radius.y);
-    let uv0=v.uv+.666*f.jitter.zw;
-    let a=textureSampleLevel(rising,linearSampler,uv0+radius,0.);
-    let b=textureSampleLevel(rising,linearSampler,uv0-radius,0.);
-    let c=textureSampleLevel(rising,linearSampler,uv0+crossRadius,0.);
-    let d=textureSampleLevel(rising,linearSampler,uv0-crossRadius,0.);
-    let jump=abs(vec4f(a.a,b.a,c.a,d.a)-plume.a);
-    let w=1.-smoothstep(vec4f(.137),vec4f(.341),jump);
-    plume=(plume*.317+a*w.x+b*w.y+c*w.z+d*w.w)/(.317+dot(w,vec4f(1.)));
-  }
-  let clear=1.-plume.a;
-  scale*=clear;
-  offsetLight=offsetLight*clear+plume.rgb;
-  let hdr=surfaceLight*scale+offsetLight;
   let center=perceptual(hdr);
   let tagged=select(1.,-1.,feather)*min(depth,10000.);
-  let uv=v.uv+vector.xy+f.jitter.xy;
+  let uv=coords+vector.xy+f.jitter.xy;
   let outside=any(abs(uv-.5)>vec2f(.4998));
-  let validUV=!outside&&f.optic.w>.01&&vector.z>0.;
+  let validUV=!outside&&retention>.01&&vector.z>0.;
   var h=HistorySample(vec3f(0.),0.,0.);
   if(validUV){h=interpolateHistory(uv,feather,vector.z);}
   var boundary=Boundary(vec3f(.0),.0,.0);
   if(!feather&&vector.w<.7&&validUV){
-    boundary=boundaryHistory(pos,v.uv,depth,vector);
+    boundary=boundaryHistory(pos,coords,depth,vector);
     let strength=boundary.trust;
     h.light=mix(h.light,boundary.rgb,strength);
     h.depth=mix(h.depth,vector.z,strength);
@@ -368,6 +150,10 @@ fn boundaryHistory(pos:vec2i,uv:vec2f,z:f32,flow:vec4f)->Boundary{
   var loAxis=center;var hiAxis=center;
   var lit=vec3f(0.);var mass=.0;
   var footprintY=vec2f(0.);
+  // The same vane covers many more pixels in a close orbit than on the
+  // wide chase lens. Integrate the unresolved barbs only within that web.
+  let vaneWidth=depth/max(1.,f.optic.x);
+  let webSupport=mix(.567,.264,smoothstep(.0028,.013,vaneWidth));
   for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
     let at=clamp(pos+vec2i(x,y),vec2i(0),vec2i(f.screen.xy)-1);
     var c=perceptual(textureLoad(source,at,0).rgb*scale+offsetLight);
@@ -378,11 +164,20 @@ fn boundaryHistory(pos:vec2i,uv:vec2f,z:f32,flow:vec4f)->Boundary{
     // Resolve coverage near a silhouette with its own sampling
     // footprint. Do not smear a pole into a neighbouring face when
     // a pan separates their angular velocities.
-    let support=mix(.758,.383+.019*movingEdge,edge);
+    let support=select(mix(.758,.383+.019*movingEdge,edge),webSupport,isolateVanes&&feather);
     let d2=dot(distance,distance);
     let w=saturate(1.-support*d2);
     var overlap=1.;
-    if(foreground>.01&&w>.001&&(x!=0||y!=0)){
+    if(isolateVanes&&feather&&(x!=0||y!=0)){
+      let other=textureLoad(motion,at,0);
+      let reach=max(.016,9.7*vaneWidth);
+      let sameSheet=1.-smoothstep(.37*reach,reach,abs(other.z-vector.z));
+      let shift=length((other.xy-vector.xy)*f.screen.xy);
+      overlap=select(.0,sameSheet*(1.-smoothstep(.81,3.74,shift)),abs(other.w-.0625)<.003);
+      // Do not allow sky or ironwork behind a primary to widen its
+      // temporal clipping bounds. Retain the actual silhouette.
+      c=mix(center,c,overlap);
+    }else if(foreground>.01&&w>.001&&(x!=0||y!=0)){
       let other=viewDepth(textureLoad(mainDepth,at,0));
       let gap=abs(depth-other)/max(.12,min(depth,other));
       let separate=smoothstep(.016,.139,gap);
@@ -405,7 +200,7 @@ fn boundaryHistory(pos:vec2i,uv:vec2f,z:f32,flow:vec4f)->Boundary{
   // the missing second moment up to a single stop of local contrast.
   let moment=footprintY/max(.001,mass);
   let power=max(.0,moment.x-moment.y*moment.y);
-  let coverage=mix(.0,.726,foreground);
+  let coverage=select(mix(.0,.726,foreground),.438,isolateVanes&&feather);
   let compensated=min(.136*moment.y+.008,sqrt(moment.y*moment.y+power)-moment.y);
   let filtered=lit/max(.001,mass)+vec3f(compensated*coverage,0.,0.);
   let mean=moment1/9.;
@@ -453,9 +248,7 @@ fn boundaryHistory(pos:vec2i,uv:vec2f,z:f32,flow:vec4f)->Boundary{
   let integrated=baseWeight+.063*movingTexture*(1.-.83*changed)-.061*line*rapid;
   let alternating=edge*(1.-boundary.trust);
   let influence=clamp(mix(integrated,.747,boundary.trust)-.135*alternating,.52,.93);
-  let nearPlane=min(abs(f.eye.y),abs(f.oldEye.y));
-  let crossing=select(1.-smoothstep(.007,.24,nearPlane),1.,f.eye.y*f.oldEye.y<0.);
-  let weight=f.optic.w*confidence*agreement*influence*(1.-vector.w*mix(.119,.301,rapid))*(1.-crossing*.906);
+  let weight=retention*confidence*agreement*influence*(1.-vector.w*mix(.119,.301,rapid))*(1.-crossing*.906);
   let align=clamp((1.-confidence)*.822+.498*pan+select(.0,.141,spray)+radius*.624,.106,.936);
   let footprint=mix(align,1.,.54*movingTexture);
   let fresh=mix(center,filtered,mix(footprint,.988,edge));

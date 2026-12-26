@@ -53,7 +53,10 @@ import {rainSpeed} from './projectors.js'
 import river from './shaders/thames.wgsl?raw'
 import {windProjection} from './wave-trains.js'
 import ao from '../../native/shaders/contact.wgsl?raw'
-import reconstruction from './shaders/temporal.wgsl?raw'
+import reconstruction from '../../native/shaders/temporal.wgsl?raw'
+import contact from '../../native/shaders/contact-vis.wgsl?raw'
+import bindFilm from '../../native/shaders/filmbind.wgsl?raw'
+import plume from '../../native/shaders/plume.wgsl?raw'
 import temporal from './shaders/river-print.wgsl?raw'
 import roadway from './shaders/cartglass.wgsl?raw'
 import pavement from './shaders/wet-stone.wgsl?raw'
@@ -86,7 +89,7 @@ export function airProbeSource(){
     select(frameHeader,'fn viewDepth','struct Screen')+
     stoneWalk+
     select(temporal,'fn lastParcel','@fragment fn resolve').replaceAll('linearSampler','filterLinear')+
-    select(reconstruction,'fn contactVis','// Lift half-resolution').replaceAll('ambient','contacts')
+    contact.replaceAll('ambient','contacts')
 }
 function surveyPrograms(clip=false){
   const header=frameHeader
@@ -95,16 +98,13 @@ function surveyPrograms(clip=false){
   const skin=select(rig,'struct Mesh','struct Pose')+select(rig,'fn skin(','struct Placed')
   const print=select(film,'fn oldPrint','fn lensFlux')
   const scattered=select(film,'fn lensFlux','\n}').replaceAll(/textureSampleLevel\((tight|mediumWide|wide|broad),smoothTex,p,0\.\)/g,(_,n)=>(n==='wide'||n==='broad'?'haloFlux(p,':'textureSampleLevel(flux,lensSampler,p,')+({tight:'0.',mediumWide:'1.42',wide:'2.87',broad:'4.'}[n])+')')+'}\n'+halo // night-steam: haloFlux
-  const filter=select(reconstruction,'@group(1) @binding(0)','@group(1) @binding(6)')+select(reconstruction,'fn perceptual','fn reconstruct')
   const particle=select(optics,'fn castMirror','// Follow a transmitted ray').replaceAll('reflection,','mirrorColour,').replaceAll('textureDimensions(reflection)','textureDimensions(mirrorColour)').replaceAll('textureNumLevels(reflection)','textureNumLevels(mirrorColour)').replaceAll('bilinear,','smoothTex,')
-  const perimeter=select(reconstruction,'struct Boundary','@fragment fn resolve')
-  const accumulate=reconstruction.slice(reconstruction.indexOf('  var plume=textureLoad(rising,pos,0);'))
   return [
     ['Radiance, keratin and tide',city+skin+feather+pinion+chapterBounds+gaselier+belfry+gallery+portland+courtLighting+courtField+vintry+soakers+squall+upperSky+vapour+paint/*night-steam*/+cast+traffic+sash+yard+bankScale+lowerLayer+signalPlane+hearth+gasfallBounds+fall+stone+settled+roadway+gutter+cordage+glazing+particle+
       holly+river.replace('/* WIND_MOMENTS */',windProjection())+spectrum+
       rain.replace('/* RAIN_VECTOR */','vec3f('+rainSpeed.join(',')+')')],
     ['Horizon contacts',header+ao],
-    ['Optical history',header+stoneWalk+filter+perimeter+pavement+temporal+accumulate],
+    ['Optical history',header+stoneWalk+bindFilm+contact+reconstruction+plume+pavement+temporal],
     ['Emulsion',header+print+display+scattered],
     ...atmospherePrograms(header,select),
   ]

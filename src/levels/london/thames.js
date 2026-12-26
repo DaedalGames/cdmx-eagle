@@ -1,3 +1,4 @@
+import {writeJitter} from '../../native/jitter.js'
 // Canelo Ports • London edition. Reuse the Eagle device, reversed depth,
 // caster projections, 40 B meshes, motion history and print response. The
 // current city exports already contain formed roofs, quays and traffic,
@@ -429,8 +430,7 @@ export async function renderer(gpu,meshes,images,camera,eagle,city,loading=()=>{
     frame.set([focal,camera.near,camera.far,history?jitter:0],152)
     frame.set([controls.contact,controls.sharpness,controls.shutter,controls.glow],156)
     apertureJitter(camera,phase,W,H,jitter)
-    const ox=-.5*camera.projection[8],oy=.5*camera.projection[9]
-    frame.set([history?ox-frame[162]:0,history?oy-frame[163]:0,ox,oy],160)
+    writeJitter(camera,frame,160,history)
     frame.set([.028,controls.shafts,1.,1.],168)
     const market=meterCourt(scene.roof,c,frame)
     const street=max(market,city.contacts.field.enclosure(c))

@@ -111,8 +111,16 @@ fn layers(p:Point,albedo:vec3f,n:vec3f,r:f32,metal:f32,ambient:f32,kind:u32)->La
      let st=light.xy/vec2f(textureDimensions(diffuseMap));
      light=textureSampleLevel(diffuseMap,fabric,st,0.);
    }
+   // Both terms modulate the same indirect light. Store the product
+   // once and free a full-precision channel for last frame's depth.
+   light.a*=(.29*ambient);
+   light.a+=.71*ambient;
+   // Negative tags retain continuous metalness. Positive values mark
+   // geometry with a distinct reconstruction footprint.
+   let vane=kind==26u||kind==27u;
+   let coverage=select(select(-metal,.15625,metal==0.&&(kind==14u||kind==10u)),.0625,vane);
    return Layer(vec4f(sqrt(max(vec3f(0),albedo)),f32(kind)/255.),
-      vec4f(n*.5+.5,r),vec4f(toUV(p.last)-uv,metal,ambient),light);
+      vec4f(n*.5+.5,r),vec4f(toUV(p.last)-uv,p.last.w,coverage),light);
 }
 @fragment fn plumage(p:Point,@builtin(front_facing) front:bool)->Layer {
    let down=p.kind==26u;

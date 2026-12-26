@@ -10,6 +10,7 @@ struct Frame {
   body : vec4f,
   clock : vec4f,
   optic : vec4f,
+  jitter : vec4f,
 }
 @group(0) @binding(0) var<uniform> f : Frame;
 const INV_PI : f32 = .31830988618379067;
