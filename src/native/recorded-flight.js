@@ -6,13 +6,15 @@ export function recordedShots({shots,frames}) {
   if(!Array.isArray(frames)||!frames.length||!Array.isArray(shots))throw Error('Empty flight')
   let first=0
   for(const shot of shots){
-    if(shot.first!==first||!(shot.end>first&&shot.end<=frames.length))throw Error('Invalid flight cut')
+    if(shot.first!==first||!Number.isInteger(shot.end)||!Array.isArray(shot.events)||
+      !(shot.end>first&&shot.end<=frames.length))throw Error('Invalid flight cut')
     for(let i=first;i<shot.end;i++){
       const f=frames[i]
-      if(f?.shot!==shot.name||f.cut!==(i===first)||!Number.isFinite(f.time)||!(f.dt>0))
+      if(f?.shot!==shot.name||f.cut!==(i===first)||!Number.isFinite(f.time)||!Number.isFinite(f.dt)||!(f.dt>0))
         throw Error('Incomplete flight sample')
+      if(!(f.camera?.fov>0&&f.camera.fov<180))throw Error('Invalid camera lens')
       for(const v of [f.camera.position,f.camera.rotation,f.state.p]){
-        if(v.length!==3||!v.every(Number.isFinite))throw Error('Malformed flight transform')
+        if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))throw Error('Malformed flight transform')
       }
       f.events=shot.events.filter(e=>e.at<=f.state.elapsed)
     }

@@ -193,7 +193,8 @@ struct Citizen {
   dye:vec4f,
   address:vec4u,
   clock:vec4f,
-  extra:vec4f,
+  ankle:mat3x4f,
+  shoulder:mat3x4f,
 }
 @group(0) @binding(7) var<storage,read> gestures:array<vec2u>;
 @group(0) @binding(8) var<storage,read> persons:array<Citizen>;
@@ -231,9 +232,13 @@ fn bodyVertex(t:vec3u,root:vec4f,h:f32)->vec3f {
   let old=bodyVertex(prior,r.last,r.dye.w);
   let n=swivel(unit(mix(gestureNormal(gestures[at.x]),gestureNormal(gestures[at.y]),bitcast<f32>(at.z))),r.root.w);
   let c=m.color.rgb*m.color.rgb*mix(vec3f(1.),r.dye.rgb,m.color.a);
-  let level=.5+.5*n.y;
-  let irradiance=mix(vec3f(.116,.081,.055),vec3f(.263,.308,.37),level);
-  let bounce=sqrt(r.clock.z*irradiance*.625);
+  // The direct sun is shadowed at draw time. Interpolate only the indirect
+  // light from the sky, paving, open stalls, canopy and surrounding masonry.
+  let height=clamp((p.y-r.root.y-.27)/1.21,0.,1.);
+  let band=vec4f(1.,n);
+  let light=mix(band*r.ankle,band*r.shoulder,height);
+  let average=mix(vec4f(1.,0.,0.,0.)*r.ankle,vec4f(1.,0.,0.,0.)*r.shoulder,height);
+  let bounce=sqrt(max(.06*average,light)*.625);
   return Point(f.clip*vec4f(p,1.),p,n,c,m.finish.yzw,u32(round(m.finish.x*255.)),f.previous*vec4f(old,1.),vec2f(0.),vec4f(bounce,.94));
 }
 @vertex fn playerDepth(@builtin(instance_index) i:u32,@builtin(vertex_index) id:u32)->@builtin(position) vec4f{

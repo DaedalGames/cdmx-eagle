@@ -24,6 +24,12 @@ test('Recorded viewpoints retain their cuts and only carry events already reache
   const c=route()
   c.frames[3].camera.rotation[1]=NaN
   assert.throws(()=>recordedShots(c),/transform/)
+  const d=route()
+  d.frames[2].camera.fov=180
+  assert.throws(()=>recordedShots(d),/lens/)
+  const e=route()
+  e.frames[3].dt=Infinity
+  assert.throws(()=>recordedShots(e),/sample/)
 })
 
 test('Only the review camera advances the recorded time and live city together',async()=>{

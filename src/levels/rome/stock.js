@@ -18,7 +18,11 @@ export async function loadCity(read,player,progress=()=>{}) {
     return {name,v,e,count:data.ne}
   }))
   const feathers=await Promise.all(['plumage','down','trace_plumage','trace_down'].map(name=>bytes('eagle/'+name+'.webp')))
-  const [people,folkV,folkE,gestures]=await Promise.all([json('rome/citizens.json'),bytes('rome/folk.v'),bytes('rome/folk.e'),bytes('rome/motion.bin')])
+  const [people,folkV,folkE,gestures,field]=await Promise.all([
+    json('rome/citizens.json'),bytes('rome/folk.v'),bytes('rome/folk.e'),bytes('rome/motion.bin'),
+    bytes('rome/irradiance.f32')
+  ])
+  people.irradiance=new Float32Array(field.buffer,field.byteOffset,field.byteLength/4)
   return {people,folkV,folkE,gestures,city,light,eagle,route,flight,v,e,radiance,sky,matter,agx,bird,feathers,guide:guide(route,flight,player(eagle.models.wings))}
 }
 export async function materialLibrary(g,stock,decode) {

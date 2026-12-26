@@ -40,8 +40,51 @@ export function pathPose(row,t,paths,out,at) {
   }
   out[at]=x;out[at+1]=z;out[at+2]=-y;out[at+3]=heading-PI/2
 }
-export function production({models,members,paths},buffer,U,g,planes,inside,v,e,motion) {
-  const stride=24,capacity=stride*members.length
+// Each path is a ring of samples of the light arriving from the whole sphere.
+// Match the metre clock used by pathPose, including a walker reversing direction.
+// Interpolating on the CPU keeps both poses and the shadow passes identical.
+export function incidentLight({members,paths,lighting,irradiance}) {
+  const {routes,fixed,count}=lighting
+  if(routes.length!==paths.length||!Number.isInteger(count)||count*24!==irradiance.length)
+    throw Error('Incomplete street lighting')
+  let slot=0
+  for(const [start,n,period] of routes){
+    if(start!==slot||!Number.isInteger(n)||n<2||!Number.isFinite(period)||period<=0)
+      throw Error('Invalid street lighting path')
+    slot+=n
+  }
+  if(slot!==fixed)throw Error('Missing street lighting')
+  const seats=new Int32Array(members.length)
+  for(let i=0;i<members.length;i++){
+    const id=members[i][8]
+    if(id<0)seats[i]=slot++*24
+    else if(!routes[id])throw Error('Unknown street')
+  }
+  if(slot!==count)throw Error('Missing fixed lights')
+  // Store a four-component dot product per colour channel per height.
+  const c=new Float32Array(irradiance.length)
+  for(let j=0;j<c.length;j+=12){
+    for(let k=0;k<3;k++)for(let l=0;l<4;l++)
+      c[j+k*4+l]=irradiance[j+l*3+k]
+  }
+  return function sample(i,t,target,at){
+    const row=members[i],route=row[8]
+    if(route<0){
+      const a=seats[i]
+      for(let j=0;j<24;j++)target[at+j]=c[a+j]
+    }else{
+      const [start,n,period]=routes[route]
+      const d=(row[4]+row[9]*t)/period
+      const x=(d-Math.floor(d))*n,k=Math.min(n-1,Math.floor(x))
+      const a=(start+k)*24,b=(start+(k+1)%n)*24,u=x-k
+      for(let j=0;j<24;j++)target[at+j]=c[a+j]+(c[b+j]-c[a+j])*u
+    }
+  }
+}
+export function production(people,buffer,U,g,planes,inside,v,e,motion) {
+  const {models,members,paths}=people
+  const sample=incidentLight(people)
+  const stride=44,capacity=stride*members.length
   const scene=new Float32Array(capacity*3),meta=new Uint32Array(scene.buffer)
   const geometry=buffer('Clothing and skin',v,U.VERTEX)
   const index=buffer('Figures',e,U.INDEX)
@@ -52,7 +95,6 @@ export function production({models,members,paths},buffer,U,g,planes,inside,v,e,m
   const offsets=passes.map(()=>new Int32Array(models.length))
   const pose=new Float32Array(8*members.length)
   const isSeat=new Uint8Array(members.map(r=>+(r[11]==='Cavea')))
-  const ambience=new Float32Array(members.map(r=>({Market:.192,Buyers:.458,Portico:.511,Cavea:.64,Stores:.675})[r[11]]??1))
   function plan(t,previous,eye,sh,camera){
     const tests=[planes(sh[0]),planes(sh[1]),planes(camera)]
     const arena=(eye[0]-303.5)**2+(eye[2]+91.2)**2
@@ -88,7 +130,7 @@ export function production({models,members,paths},buffer,U,g,planes,inside,v,e,m
         meta[at+12]=base;meta[at+13]=nv;meta[at+14]=start;meta[at+15]=samples
         scene[at+16]=row[3]+t*row[2]/period
         scene[at+17]=row[3]+previous*row[2]/period
-        scene[at+18]=ambience[i];scene[at+19]=i
+        if(p===2)sample(i,t,scene,at+20)
       }
     }
     if(count)g.write(instances,scene.subarray(0,count*stride))
