@@ -9,12 +9,12 @@ const {sin,cos,hypot,exp,min,max,PI,sqrt}=Math
 const limit=(x,a,b)=>min(b,max(a,x))
 const pose=new Float64Array(12)
 export function blankCreel(s){
-  s.creel=[];s.cast=s.fishHeld=false
+  s.creel=[];s.cast=s.carryingFish=false
   s.lastToes=null
 }
 export function reachDown(s,input,dt){
   const catch0=s.creel.at(-1)
-  const held=s.fishHeld&&catch0
+  const held=s.carryingFish&&catch0
   s.cast=!!(input.snatch&&!held&&!s.target&&!s.carry&&!s.swoopSpent&&!s.waterRun&&
     !s.windowPass&&!s.resting&&s.speed>9.6&&s.floor<=.02&&s.p.y<1.213&&!s.entryPitch&&s.impact<.12)
   if(s.cast||held){
@@ -30,7 +30,7 @@ function snag(s,q,f,i,k,gap,site){
   const paid=award(s,'fish','Silver catch',315,'fishing.'+q.id,data)
   const e=paid?s.moments.at(-1):moment(s,'fish',x,y,z,data)
   s.creel=[...s.creel.filter(v=>s.elapsed-v.at<17).slice(-7),e]
-  s.cast=false;s.fishHeld=true;s.lastToes=null;s.swoopSpent=true
+  s.cast=false;s.carryingFish=true;s.lastToes=null;s.swoopSpent=true
 }
 export function overlap(a,b,fish){
   // Solve for closest points on the short travel of a talon (0..1) and
@@ -50,7 +50,7 @@ export function overlap(a,b,fish){
   return hypot(qx+t*dx-v*ux,qy+t*dy-v*uy,qz+t*dz-v*uz)
 }
 export function fishFeet(s,eagle,lake,city){
-  if(s.fishHeld){
+  if(s.carryingFish){
     const e=s.creel.at(-1),t=s.elapsed-e.at
     const p=eagle.talons[e.foot]
     const speed=.286
@@ -61,7 +61,7 @@ export function fishFeet(s,eagle,lake,city){
       // Retain a release record for reverse seeks. Never advance the
       // school clock to force an apparent catch on the following lap.
       e.release={at:s.elapsed,x:p.x,y:p.y,z:p.z,vy,vx:s.vx*speed,vz:s.vz*speed,yaw:s.yaw,duration:fall}
-      s.fishHeld=false
+      s.carryingFish=false
       moment(s,'release',p.x,p.y,p.z,{pool:e.pool,foot:e.foot})
     }
     return
@@ -71,7 +71,7 @@ export function fishFeet(s,eagle,lake,city){
   const last=s.lastToes??(s.lastToes=feet.map(p=>({x:p.x,y:p.y,z:p.z})))
   const t=s.elapsed
   lake.nearby(s.p.x,s.p.z,4.14,q=>{
-    if(s.fishHeld)return
+    if(s.carryingFish)return
     const dash=s.shoals.findLast(a=>a.id===q.id&&a.at<=t)
     for(let i=0;i<q.feeders.length;i++){
       if(s.creel.some(e=>e.pool===q.id&&e.index===i&&t-e.at<17))continue
@@ -88,7 +88,7 @@ export function fishFeet(s,eagle,lake,city){
       }
     }
   })
-  if(!s.fishHeld)for(let i=0;i<2;i++){
+  if(!s.carryingFish)for(let i=0;i<2;i++){
     last[i].x=feet[i].x;last[i].y=feet[i].y;last[i].z=feet[i].z
   }
 }

@@ -857,7 +857,7 @@ export function contact(city,ground,eagle){
     if(s.instinct){
       rooms.read(s,input,t,eyes.terrain)
       focusInput(s,input,t,floor)
-      hawk.aim(s,s.fishHeld?{...input,snatch:false}:input,t)
+      hawk.aim(s,s.carryingFish?{...input,snatch:false}:input,t)
       if(port)port.reachDown(s,input,t)
       else openTalons(s,input,t)
       const count=eyes.terrain.length
@@ -938,7 +938,7 @@ export function contact(city,ground,eagle){
     if(s.waterDrive)shedWater(s,eagle.talons)
     if(s.target||s.carry)hawk.feet(s,eagle,t)
     if(port){
-      if(s.cast||s.fishHeld)port.fishFeet(s,eagle,lake,city)
+      if(s.cast||s.carryingFish)port.fishFeet(s,eagle,lake,city)
     }else if(s.fishCatch||s.angling)takeFish(s,eagle,t)
     if(s.brushCount!==before)s.speed=hypot(s.vx,s.vy,s.vz)
   }
