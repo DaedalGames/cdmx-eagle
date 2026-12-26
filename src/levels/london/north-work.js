@@ -3,6 +3,7 @@
 // letters, hands and bezel, with warmer oil behind a ground opal.
 import {arches,shedPoint,onShedGrid} from './north-light.js'
 import {quadList,furniture} from './north-wall.js'
+import {runningBoard} from './north-running.js'
 
 const {cos,sin,PI}=Math
 const pier=arches[5].a
@@ -161,7 +162,7 @@ export function gallery(){
       box(446,x-.18,x+.18,-34.555,-34.361,z-.018,z+.038)
     }
   }
-  return faces
+  return faces.concat(runningBoard())
 }
 
 export const clockIron=()=>furniture('east.gallery',gallery())

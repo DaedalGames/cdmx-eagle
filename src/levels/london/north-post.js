@@ -3,6 +3,8 @@
 // parcels wait under the notices on the bay platform.
 import {furniture,quadList} from './north-wall.js'
 import {shedPoint} from './north-light.js'
+import {waterColumn} from './north-column.js'
+import {seats,waitingSeat} from './north-bench.js'
 
 const {cos,sin,PI}=Math
 const floor=13.3426
@@ -276,6 +278,11 @@ export function dispatchesAt([name,...items]){
   }
   return {name:'post.'+name,faces}
 }
+// The physical stage and the player share the same platform inventory.
+export function platformEquipment(){
+  return [...dispatches.map(dispatchesAt),{name:'bay.water',faces:waterColumn()},
+    {name:'island.seats',faces:seats.flatMap(waitingSeat)}]
+}
 export function luggage(){
-  return dispatches.map(dispatchesAt).map(({name,faces})=>furniture(name,faces))
+  return platformEquipment().map(({name,faces})=>furniture(name,faces))
 }

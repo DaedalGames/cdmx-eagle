@@ -34,13 +34,17 @@ export function arcSpectrum(energy,slot,modern=true){
   // The three short pendants between the roofs and the engine carry
   // smaller carbons. The broad cab shade used to overwhelm the bars
   // cast by the ventilator gallery, especially above the chimney.
-  const gain=modern?([1.55,1.55,1.55,1.55,.398,.286,.154,.853,.853,.853][slot]??.853):1.55
+  // The near-side brake lamp points at the platform. The reflected
+  // light follows the rain on the black water tank as it passes.
+  const gain=modern?([1.55,1.55,1.55,1.55,.398,.672,.154,.853,.853,.853][slot]??.853):1.55
   const y=gain*weigh(energy)/weigh(tint)
   return tint.map(v=>v*y)
 }
 const wall=[
   [4,3.53,4.56,20.81, .73,17.7,278,71],
-  [9,3.62,4.63,21.15,1.23,17.3,489,77],
+  // Fixed to a service mast at the north end of the sixth bay. The
+  // narrow cone crosses the upper bank of lights below the ventilators.
+  [6,-.5231,5.313,28.19,-.748,18.33,963,31.],
 ].map(([bay,drift,length,height,turn,focus,watts,field],i)=>{
   const pier=arches[bay].a
   const u=pier+drift,v=eastFace-wallGauge-length
@@ -51,7 +55,9 @@ const wall=[
 const roof=[
   [4,-2.72,-13.32,48.28,134.1,-23.40,17.6,4641,29.],
   [7,-1.31,-12.00,47.60,164.9,-24.21,18.9,3860,18.4],
-  [9,.8145,-12.,47.6,184.2,-24.21,18.4,6530,33.],
+  // Look down the road from the river end through three lanes of roof
+  // glass. The intervening ribs fall across the exhaust in turn.
+  [5,-.8923,-13.52,47.6,185.37,-23.7,18.87,6840,15.35],
 ].map(([bay,drift,v,height,x,y,z,watts,field],i)=>{
   const pier=arches[bay].a
   const u=pier+drift

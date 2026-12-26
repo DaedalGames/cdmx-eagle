@@ -111,52 +111,64 @@ fn stormView(ray:vec3f)->vec4f{
 // The volume carries the lit cloud bank and optical transmission separately.
 // The sunward face has a narrow coherent component and a much wider fringe.
 // Reflection rays already receive the first of these in their slope integral.
+// December cloud aperture
+// Change the angular scale of the material without wrapping or folding
+// the vertical coordinate. The fine folds move with their parent layer.
+fn highTear(p:vec2f)->vec2f{
+  let u=clamp(.5-p.y,0.,.5);
+  return vec2f(3.*p.x+.883+.166*u,.418-2.32*u/(1.+3.76*u));
+}
+fn lowTear(p:vec2f)->vec2f{
+  let u=clamp(.5-p.y,0.,.5);
+  return vec2f(3.*p.x+.283-.166*u,.457-2.86*u/(1.+4.61*u));
+}
+fn rainPorosity(p:vec2f)->f32{
+  let upstream=.5-p.y;
+  let sky=.68+.949*smoothstep(.036,.252,upstream)+.122*smoothstep(.369,.455,upstream);
+  let transmitted=cloudLight(p);
+  return (transmitted-sky)/(.427+.482*transmitted);
+}
 fn nightVault(ray:vec3f,disc:f32)->vec3f{
   let h=max(.0,ray.y);
   let mu=clamp(dot(ray,f.sun.xyz),-1.,1.);
   let arc=1.-mu;
-  let phase=smoothstep(.011,.109,h);
-  let low=cloudSheet(f.focus.xyz,ray,196.,2.14,4.89+.0047*f.eye.w);
-  let high=cloudSheet(f.focus.xyz,ray,354.,1.46,2.93+.0021*f.eye.w);
-  let sharp=saturate(disc)*smoothstep(.012,.122,h);
-  let grain=vec2f(cloudGrain(high,.301),cloudGrain(low,.742))*sharp;
-  // Curl and fibres in the last few metres of the cloud base. Perturb
-  // direction on the sphere so a change in focal length leaves them fixed.
-  let shear=vec3f(grain.y+.3*grain.x,grain.x-.22*grain.y,grain.x-grain.y);
-  let cloud=stormView(unit(ray+.0134*phase*shear));
-  let billow=cloudLight(high+.004*grain);
-  let torn=cloudLight(low+.008*grain.yx);
-  let knot=clamp(.721*(billow-1.32)+.421*(torn-1.3)+.496*grain.x+.343*grain.y,-1.,1.);
-  let rim=smoothstep(-.62,.49,knot);
-  let rugged=.211+1.546*rim;
-  let light=cloud.rgb*rugged;
-  let transmission=saturate(cloud.a*(.931+.514*knot));
-  let thin=.086+.527*rim+.342*transmission;
-  // The overcast has a luminous lower surface even looking away
-  // from the narrow direct beam. Separate broad and direct lobes so
-  // that a solid scud fragment breaks up the fringe and masks the disc.
-  let scatter=.013+.157*transmission+.081*thin*thin;
-  let over=exp(-6.7*arc);
-  let lining=exp(-64.*arc);
-  let ice=exp(-390.*arc);
-  let moon=exp(-42000.*arc)*saturate(disc);
-  let source=vec3f(.111,.196,.275)*lining+
-    vec3f(.682,.946,1.27)*ice+vec3f(6.,6.8,7.)*moon;
-  let distant=vec3f(.003,.008,.019)*(1.-.83*smoothstep(.09,.45,h));
-  let horizon=vec3f(.0054,.0083,.0148)+vec3f(.0047,.0028,.001)*over;
-  let clear=distant*transmission+source*scatter*phase;
-  let edge=exp(-square(6.*(knot-.04)))*smoothstep(.04,.19,h);
-  let fibres=vec3f(.0028,.0063,.0105)*edge*(.1+.9*over);
-  // Warmth on the belly of the bank comes from streetFlux in bankExposure.
-  // Do not relight the sky when the bird crosses a neighbourhood boundary.
-  let body=vec3f(.0039,.0098,.0189)*(.191+1.86*rim);
-  // Light arriving through mist below the deck is scattered again by
-  // drops along the observer's ray. The path is longer at low elevation.
-  // Keep its angular extent independent of the lens and the direct disc.
-  let path=1.-exp(-.089/max(.045,h));
-  let halo=exp(-17.6*arc)*(.55+.45*over);
-  let veil=vec3f(.032,.065,.092)*path*halo*(.691+.545*thin);
-  let wet=vec3f(.012,.03,.052)*(.093+.602*rim+.389*thin)*over+veil;
-  let field=light+clear+fibres+body+wet;
-  return mix(horizon,field,smoothstep(.008,.117,h));
+  let phase=smoothstep(.008,.079,h);
+  let low=cloudSheet(f.focus.xyz,ray,194.,2.076,4.81+.0047*f.eye.w);
+  let high=cloudSheet(f.focus.xyz,ray,352.,1.84,2.939+.0021*f.eye.w);
+  let fine=saturate(disc)*smoothstep(.008,.067,h);
+  let curl=fine*vec2f(rainPorosity(highTear(high)),rainPorosity(lowTear(low)));
+  let highGap=rainPorosity(high+.0067*curl);
+  let lowerGap=rainPorosity(low+.005*curl.yx);
+  let shear=vec3f(curl.y+.3*curl.x,curl.x-.22*curl.y,curl.x-curl.y);
+  let cloud=stormView(unit(ray+.014*phase*shear));
+  let mass=1.-cloud.a;
+  let front=exp(-11.8*arc);
+  let soft=exp(-31.96*arc);
+  let cold=exp(-87.42*arc);
+  let close=exp(-451.*arc);
+  // A half-degree moon behind the layer. Extinction in the optically
+  // thick base removes its core, while the anisotropic aureole remains.
+  let core=(1.-smoothstep(.0000075,.000014,arc))*saturate(disc);
+  let discPower=core*smoothstep(.34,.84,cloud.a);
+  // Distribute unresolved openings and torn scud around the true light
+  // in the lower deck. Keep a moving fringe on closed edges as well.
+  let halo=smoothstep(-.381,.51,1.46*highGap+.973*curl.x);
+  let rags=smoothstep(-.452,.387,1.18*lowerGap+.739*curl.y);
+  let edge=4.*rags*(1.-rags);
+  let horizon=vec3f(.0064,.0094,.014)+vec3f(.018,.019,.023)*soft;
+  let thin=saturate(.071*mass+.986*cloud.a+.321*halo);
+  let blue=vec3f(.007,.017,.024)*(.182+.544*front);
+  let wash=vec3f(.011,.026,.043)*soft;
+  let source=vec3f(.039,.084,.119)*cold+
+    vec3f(.316,.487,.615)*close+vec3f(1.21,1.34,1.5)*discPower;
+  let distant=vec3f(.005,.009,.017)*(1.-.8*smoothstep(.04,.46,h));
+  let beam=(distant+source)*(.037+.206*thin+.134*halo);
+  let grey=cloud.rgb*(.393+1.88*halo)+blue*(.28+halo)+beam+wash;
+  let silver=edge*(.013+.037*soft+.063*cold)*halo;
+  let open=.135+.865*rags;
+  let key=vec3f(.986,1.08,1.254);
+  let near=vec3f(.0016,.0035,.0052)+vec3f(.006,.016,.024)*front;
+  let lanes=(1.-smoothstep(.023,.18,h))*vec3f(.009,.0038,.0017)*mass;
+  let field=mix(near+lanes,grey,open)+key*silver*(.535+.465*thin);
+  return mix(horizon,field,smoothstep(.007,.10,h));
 }
