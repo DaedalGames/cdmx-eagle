@@ -1,3 +1,4 @@
+import {hitRoof,roofHeight} from './roof-sweep.js'
 // Detailed collision space for the free pilot and lens. The tour has a
 // separate height map, with generous clearance for its guided line.
 import {beam} from './stroke.js'
@@ -11,7 +12,7 @@ export const mooring=o=>o.kind==='post'&&(o.pile||o.round)&&o.w<.183&&o.d<.183&&
   o.w>.046&&o.d>.046&&abs(o.w-o.d)<.018&&o.lo<2.48&&!o.leanX
 const key=(x,z)=>x+z*4096
 const size=8
-function shape(x,y,z,w,h,d,kind,angle=0,round=false){
+export function shape(x,y,z,w,h,d,kind,angle=0,round=false){
   const c=cos(angle),s=sin(angle)
   const ox=abs(c)*w+abs(s)*d,oz=abs(c)*d+abs(s)*w
   return {x,z,lo:y,hi:y+h,w,d,c,s,kind,round,
@@ -186,7 +187,9 @@ export function legRelief(o,height){
 // and the person at its stern can be hit separately under the same span.
 // Midships breadth and top of each actual load, in the hull frame.
 const loadLine=[.84,.78,.742,1.088,.479,.619,.78,.84,1.088]
-export function traffic(list,p,city,dt,reach=14,walkers=true){
+export function traffic(list,p,city,dt,reach=14,walkers=true,corridor){
+  city.riverTraffic?.(list,p,dt,reach,walkers)
+  if(walkers)city.roadTraffic?.(list,p,dt,reach,corridor)
   if(p.y<8)for(const b of city.boats||[]){
     if(b.wreck)continue
     const extent=b.length>0&&b.width>0&&Number.isFinite(b.deck)?b.length*.5:0
@@ -209,17 +212,24 @@ export function traffic(list,p,city,dt,reach=14,walkers=true){
         if(!i)o.keel=0
         list.push(o)
       }
-      continue
+      if(!b.bulk)continue
+      const [u,top,span]=b.bulk
+      if(top>b.deck){
+        const o=shape(b.x+u*s,b.deck-.046,b.z+u*c,.429*b.width,top-b.deck+.046,.5*span,'boat',a)
+        o.dx=advance*s+u*(sin(a+theta)-s);o.dz=advance*c+u*(cos(a+theta)-c)
+        o.rotation=theta;o.bearing=a;o.craft=b
+        list.push(o)
+      }
     }
     const width=beam[b.kind]??.589
-    for(let i=0;i<(b.rider?5:4);i++){
+    for(let i=extent?3:0;i<(b.rider?5:4);i++){
       if(i===3&&b.moored)continue
       const rider=i===4?b.rider:null
       const response=rider?.response??(i===3?b.response:null)
       if(response?.down>.46)continue
       const u=(rider?rider.along:i===3?-1.532:i===1?-2.453:i===2?2.453:0)*k
       let v=(rider?rider.across:i===3?.143*(b.flinch||0):0)*k
-      let height=rider?.117+1.358*rider.localSize:i===3?1.91-.37*(b.disturbance||0):i===0?(loadLine[b.kind]??1.02):.49
+      let height=rider?.117+1.358*rider.localSize:i===3?(b.scull?1.461:1.91)-.37*(b.disturbance||0):i===0?(loadLine[b.kind]??1.02):.49
       if(i===0&&b.cargo){
         const f=b.hull?.id===b.cargo.id?smooth(.113,.349,b.tilt?.age||0):1
         height+=(min(height,b.cargo.high)-height)*f
@@ -279,7 +289,7 @@ export function support(list,x,y,z){
     const u=x-o.x,v=z-o.z
     const a=o.w-abs(u*o.c-v*o.s),b=o.d-abs(u*o.s+v*o.c)
     if(a<-.028||b<-.028)continue
-    const h=o.leanX?min(o.hi,o.lo+min(a/o.leanX,b/o.leanZ)):o.hi
+    const h=o.slopes?roofHeight(o,x,z):o.leanX?min(o.hi,o.lo+min(a/o.leanX,b/o.leanZ)):o.hi
     if(h<y+.036)top=max(top,h)
   }
   return top
@@ -297,6 +307,7 @@ export function intersect(out,o,x,y,z,dx,dy,dz,r,ry=r,motion=0){
   const U=u*c-v*s,V=u*s+v*c
   const w=o.w+r,d=o.d+r
   if(X< -w&&X+U< -w||X>w&&X+U>w||Z< -d&&Z+V< -d||Z>d&&Z+V>d)return false
+  if(o.slopes)return hitRoof(out,o,x,y,z,dx,dy,dz,r,ry)
   let nx=0,ny=0,nz=0
   let start=-1e8,end=1e8
   if(abs(dy)>1e-9){
@@ -304,6 +315,18 @@ export function intersect(out,o,x,y,z,dx,dy,dz,r,ry=r,motion=0){
     end=((dy>0?high:low)-y)/dy
     ny=dy>0?-1:1
   }else if(y<low||y>high)return false
+  // The London survey includes open arcade segments, inclined copings and
+  // triangular gables. Clip the swept body to the real inclined wall edges.
+  if(o.cuts)for(let j=0;j<o.cuts.length;j+=3){
+    const a=o.cuts[j],b=o.cuts[j+1]
+    const margin=sqrt(a*a*r*r+b*b*ry*ry)
+    const left=o.cuts[j+2]+margin-a*X-b*y,rate=a*U+b*dy
+    if(abs(rate)<1e-9){if(left<0)return false;continue}
+    const q=left/rate
+    if(rate>0)end=min(end,q)
+    else if(q>start){start=q;nx=a;ny=b;nz=0}
+    if(start>end||end<0)return false
+  }
   // Short stacked sections of a mooring pile follow its taper.
   // Sweep the actual round end. A square expansion could hit the
   // corner of the box half a body before the side of the timber.

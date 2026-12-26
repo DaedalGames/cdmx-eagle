@@ -11,9 +11,14 @@ import meterCode from './shaders/meter.wgsl?raw'
 import scatterCode from './shaders/scatter.wgsl?raw'
 import mistCode from './shaders/airlight.wgsl?raw'
 
+// A level supplies its surface, atmosphere and lens response. Resolution,
+// local light transport, coverage, history, scatter and exposure are common.
+const daylight={abrasion,suspension,interfaceCode,mistCode,resolveCode,filmCode,meterCode}
+
 // Split off the image passes so all their transient resources are recreated
 // together on resize and a camera cut can discard both histories cleanly.
-export async function cinema(gpu,globals,frameCode,pipeline,timers,sceneReady){
+export async function cinema(gpu,globals,frameCode,pipeline,timers,sceneReady,responseProfile=daylight){
+  const {abrasion,suspension,interfaceCode,mistCode,resolveCode,filmCode,meterCode}=responseProfile
   const {layout,pipelineLayout,tex,group,shader,device}=gpu
   const F=GPUShaderStage.FRAGMENT,C=GPUShaderStage.COMPUTE
   const bindings=(name,...types)=>layout(name,types.map(t=>[F,t]))
@@ -50,7 +55,7 @@ export async function cinema(gpu,globals,frameCode,pipeline,timers,sceneReady){
     effect('Temporal reconstruction',temporal,resolveCode,'resolve','rgba16float'),
     effect('Response',post,filmCode,'finish',gpu.format),
     calculate('Airlight',fog,airProgram,'integrateAir'),
-    calculate('Visible air',fog,airProgram,'integrateAir',{hiddenAir:true}),
+    calculate('Visible air',fog,airProgram,'integrateAir',{hiddenAir:1}),
     calculate('Metering',metering,shader('Metering',frameCode+meterCode),'expose'),
     calculate('Lens reduction',veiling,diffusion,'reduce'),
     calculate('Lens diffusion',veiling,diffusion,'spread'),

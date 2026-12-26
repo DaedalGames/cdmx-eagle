@@ -1,3 +1,4 @@
+import {vertexPages} from '../../native/vertex-pages.js'
 import {mat4,vec3} from 'gl-matrix'
 import {attributes as birdData,solarProjection} from '../../native/optics.js'
 import {profiler} from '../../native/device.js'
@@ -52,28 +53,46 @@ export async function streetPasses(g,stock,decode) {
     gpu('Temporal resolve',filmLayout,program(post,'canvas'),fragment(post,'accumulate','rgba16float')),
     gpu('AgX',filmLayout,program(post,'canvas'),fragment(post,'grade',format)),
     shadow(0,false),shadow(1,false),shadow(2,false),shadow(0,true),shadow(2,true),layer('The people','players','dyed',bodyData),silhouettes(0),silhouettes(1)])
-  const cityV=buffer('Streets',stock.v,U.VERTEX),cityE=buffer('Street topology',stock.e,U.INDEX)
+  // Keep mesh indices local and instances lightable independently. The vertex
+  // and index pages both reuse the island's geometry packer. There is no copy
+  // of the city to rearrange when the device exposes a smaller buffer limit.
+  const upload=(label,ranges,bytes,usage,stride,limit=device.limits.maxBufferSize)=>{
+    const pages=vertexPages(ranges,[],[bytes],limit,stride)
+    return pages.map(({streams},i)=>buffer(label+' '+i,streams[0],usage))
+  }
+  const vertices=city.meshes.map(([v,nv])=>({v,nv}))
+  const indices=city.meshes.map(([,,v,nv])=>({v,nv}))
+  const cityV=upload('Streets',vertices,stock.v,U.VERTEX,city.stride)
+  const cityE=upload('Street topology',indices,stock.e,U.INDEX,4)
   const quills=bird.map(o=>({v:buffer(o.name,o.v,U.VERTEX),e:buffer(o.name,o.e,U.INDEX),n:o.count}))
   const poses=buffer('Original Eagle pose pairs',guide.rig.palette.byteLength*2,U.STORAGE|U.COPY_DST)
+  const receivers=[]
   let written=0
   if(city.version!==2||city.stride!==16)throw Error('Wrong stone layout')
   const matrices=new Float32Array(city.draws.length*24),params=new Uint32Array(matrices.buffer)
   city.draws.forEach((draw,i)=>{
-    const mesh=city.meshes[draw[0]], [start,n]=mesh
+    const mesh=city.meshes[draw[0]], n=mesh[1]
     const at=i*24
     matrices.set(draw.slice(8,20),at)
-    params[at+12]=written-start
+    receivers.push({v:written,nv:n})
     matrices.set(mesh.slice(5,8),at+16)
     matrices.set(mesh.slice(8,11),at+20)
     written+=n
   })
   if(written*4!==stock.radiance.byteLength)throw Error('Light and stone disagree')
+  const radiance=upload('Diffuse transport',receivers,stock.radiance,U.STORAGE,4,device.limits.maxStorageBufferBindingSize)
+  receivers.forEach((r,i)=>{
+    // WGSL vertex_index includes baseVertex, relative to the bound page.
+    params[i*24+12]=r.vertexOffset-vertices[city.draws[i][0]].vertexOffset
+  })
   const objects=buffer('Marble placements',matrices,U.STORAGE)
-  const radiance=buffer('Diffuse transport',stock.radiance,U.STORAGE)
+  info.geometry={vertices:city.nv,triangles:city.ne/3,pages:[cityV.length,cityE.length,radiance.length]}
   const frame=new Float32Array(124)
   const globals=buffer('Sun and lens',frame.byteLength,U.UNIFORM|U.COPY_DST)
   const cast=production(stock.people,buffer,U,g,planes,inside,stock.folkV,stock.folkE,stock.gestures)
-  const rig=group('Shape',rigLayout,[globals,objects,poses,art.plumage,art.stuff,sampler(device,'repeat'),radiance,cast.samples,cast.instances])
+  const fabric=sampler(device,'repeat')
+  const bindings=radiance.map(light=>group('Shape',rigLayout,[globals,objects,poses,art.plumage,art.stuff,fabric,light,cast.samples,cast.instances]))
+  const rig=bindings[0]
   const cmp=device.createSampler({compare:'less-equal',minFilter:'linear',magFilter:'linear'})
   const readSampler=sampler(device)
   const sizes=[2048,2048,1024]
@@ -96,8 +115,8 @@ export async function streetPasses(g,stock,decode) {
   }
   function drawCity(pass,pipe,m) {
     const ps=planes(m)
-    pass.setPipeline(pipe);pass.setBindGroup(0,rig);pass.setVertexBuffer(0,cityV);pass.setIndexBuffer(cityE,'uint32')
-    let n=0,calls=0
+    pass.setPipeline(pipe)
+    let n=0,calls=0,v=-1,e=-1,b=-1
     for(let i=0;i<city.draws.length;i++){
       const [idx,,x,y,z,r,lod,reach]=city.draws[i]
       if(!inside(ps,x,y,z,r+.22))continue
@@ -106,8 +125,11 @@ export async function streetPasses(g,stock,decode) {
         const near=(eye.x-row[20])**2+(eye.y-row[21])**2+(eye.z-row[22])**2<reach*reach
         if(near!==(lod===1))continue
       }
-      const [v0,,e0,ne]=city.meshes[idx]
-      pass.drawIndexed(ne,1,e0,v0,i);n+=ne;calls++
+      const vertex=vertices[idx],index=indices[idx],light=receivers[i].vertexPage
+      if(v!==vertex.vertexPage){v=vertex.vertexPage;pass.setVertexBuffer(0,cityV[v])}
+      if(e!==index.vertexPage){e=index.vertexPage;pass.setIndexBuffer(cityE[e],'uint32')}
+      if(b!==light){b=light;pass.setBindGroup(0,bindings[b])}
+      pass.drawIndexed(index.nv,1,index.vertexOffset,vertex.vertexOffset,i);n+=index.nv;calls++
     }
     return [calls,n/3]
   }

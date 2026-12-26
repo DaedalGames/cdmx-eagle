@@ -13,7 +13,11 @@ const atlas = {
 }
 const $ = id => document.getElementById(id)
 
-export function startGame(levels) {
+export async function startGame(levels) {
+  if (window.eagleLibrary) {
+    const {content} = await import('./city-library.js')
+    window.eagleContent = content
+  }
   const canvas = $('world'), menu = $('departures'), ui = $('islandUI')
   const packs = window.eagleContent
   const query = new URLSearchParams(location.search)
@@ -88,7 +92,8 @@ export function startGame(levels) {
     if (state?.fail) { state.fail(error); return }
     const message = error?.message || String(error)
     window.flightErrors?.push(message)
-    console.error(message)
+    console.error(error)
+    if (query.has('probe') && error?.stack) window.flightDiagnostic=error.stack.slice(0,800)
     const panel = $('loading')
     if (!panel) return
     panel.hidden = false
@@ -103,6 +108,7 @@ export function startGame(levels) {
     const {id,signal} = state
     const [name,date,place] = atlas[id]
     state.errors = window.flightErrors = []
+    if(query.has('probe'))window.flightDiagnostic=''
     const panel = $('loading')
     panel.hidden = false
     document.title = title(id)

@@ -35,3 +35,20 @@ test('Model overlap can force an error instead of silently severing a material g
   assert.throws(()=>vertexPages([],[geometry(6)],[],5*STRIDE),/Shared sculpture/)
   assert.throws(()=>vertexPages([{v:4,nv:2}],[geometry(5)],[],5*STRIDE),/Invalid vertex range/)
 })
+
+test('Separate stone, triangle and illumination streams keep instance addressing across a page change',()=>{
+  for(const stride of [4,16]) {
+    const ranges=[{v:0,nv:6},{v:6,nv:16},{v:22,nv:4},{v:26,nv:9}]
+    const stream=new Uint8Array(35*stride+32).subarray(16,16+35*stride)
+    stream.forEach((_,k)=>{stream[k]=k%251})
+    const pages=vertexPages(ranges,[],[stream],17*stride,stride)
+    assert.deepEqual(pages.map(p=>p.end),[6,22,35])
+    for(const item of ranges) {
+      const [bytes]=pages[item.vertexPage].streams
+      assert.equal(bytes.buffer,stream.buffer)
+      assert.deepEqual(bytes.subarray(item.vertexOffset*stride,(item.vertexOffset+item.nv)*stride),
+        stream.subarray(item.v*stride,(item.v+item.nv)*stride))
+    }
+    assert.throws(()=>vertexPages([],[],[stream.subarray(1)],17*stride,stride),/Incomplete/)
+  }
+})

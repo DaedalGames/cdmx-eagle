@@ -108,7 +108,7 @@ export function resetAirframe(s){
   })
 }
 
-function handoff(s){
+export function handoff(s){
   // Preserve the velocity and the phase at takeover, even in a turn.
   s.manual=true
   const slope=s.slope

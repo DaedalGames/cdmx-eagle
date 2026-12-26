@@ -277,6 +277,7 @@ function strike(s,hit,o,step,steer,solids,preview=false,height=s.p.y){
 }
 
 export function contact(city,ground,eagle){
+  const port=city.waterfront
   const solids=ground.cover,rooms=openings(city)
   const list=[],bridges=[],test={},hit={},moving=[],tip={}
   const feathers=featherCloud(eagle),rig=feathers.points
@@ -305,14 +306,16 @@ export function contact(city,ground,eagle){
     resetSwoop(s)
     s.flightRadius=city.flightRadius??797
     s.shoals=[];s.flushed=s.nextShoal=0
-    s.leaps=[];s.nextLeap=0;resetFishing(s)
+    s.leaps=[];s.nextLeap=0
+    if(port)port.blankCreel(s)
+    else resetFishing(s)
     s.downwash=[];s.washPass=-1;s.panels=[]
     flex.reset()
     s.rub=s.lastHit=s.lastBrush=s.rackEvent=null
     s.hitTime=s.leafTime=s.branchTime=s.clothTime=wallTime=-1
     lastSolid=null;lastStrike=-1
     s.branchCount=0
-    s.sweep=0;s.wingHits=0;s.floor=0;s.wingDip=0
+    s.sweep=0;s.wingHits=0;s.floor=0;s.wingDip=0;s.waterHeight=ground.water?.(s.p.x,s.p.z)||0
     s.lastWing=null;s.reflex=0
     anchor=0
   }
@@ -332,13 +335,14 @@ export function contact(city,ground,eagle){
     wares.gather(s,t,time)
     const d=11+max(1,t*(s.speed+12))
     solids.query(list,p.x,p.y,p.z,d)
+    const corridor=city.contacts?.separate?.(list,s,t)
     if(s.felled?.length)city.timber?.discardPiles(list,s)
     spans.query(bridges,p.x,p.y,p.z,d)
     list.push(...bridges)
     trees.gather(list,s,t,time)
     dt=t
     const countFixed=list.length
-    traffic(list,p,city,t,s.waterRun?max(14,5+.462*s.speed):14)
+    traffic(list,p,city,t,s.waterRun?max(14,5+.462*s.speed):14,true,corridor)
     moving.length=0
     for(let i=countFixed;i<list.length;i++)moving.push(list[i])
     s.sweep=list.length
@@ -793,12 +797,14 @@ export function contact(city,ground,eagle){
     // Include the change of height over the rest of this same step
     // in the surface work, just as for a landing below.
     s.brakingWork+=9.81*(freeY-p.y)
-    const floor=support(list,p.x,p.y,p.z)
+    s.waterHeight=ground.water?.(p.x,p.z)||0
+    const floor=max(ground.land?.(p.x,p.z)||0,support(list,p.x,p.y,p.z))
     const ceiling=264
     if(!floor&&p.y<=.236&&s.entryPitch)immerse(s)
-    const bottom=s.waterRun&&!floor?bed:max(floor+(floor?.277:.236),s.knock?.sill||0)
+    const wetSurface=floor===s.waterHeight
+    const bottom=s.waterRun&&!floor?bed:max(floor+(wetSurface?.236:.277),s.knock?.sill||0)
     if(p.y<=bottom){
-      if(s.vy<-.78&&floor===0&&!s.waterRun&&!s.knock?.sill){
+      if(s.vy<-.78&&wetSurface&&!s.waterRun&&!s.knock?.sill){
         s.splash=clamp(-s.vy*.183)
         s.brakingWork+=.5*(s.vx**2+s.vz**2)*(1-(1-.12*s.splash)**2)
         s.vx*=1-.12*s.splash;s.vz*=1-.12*s.splash
@@ -815,7 +821,7 @@ export function contact(city,ground,eagle){
       s.slideTotal+=travelled;s.wallMetres+=travelled
     }
     s.under=0
-    for(const o of bridges)if(o.crossing&&p.y<o.lo&&p.x>o.x0-.42&&p.x<o.x1+.42&&p.z>o.z0-.42&&p.z<o.z1+.42){
+    for(const o of (city.plan?list:bridges))if(o.crossing&&p.y<o.lo&&p.x>o.x0-.42&&p.x<o.x1+.42&&p.z>o.z0-.42&&p.z<o.z1+.42){
       s.under=1;break
     }
     s.resting=!s.wallChoice&&!s.waterRun&&p.y<bottom+.065&&hypot(s.vx,s.vz)<6.4
@@ -845,14 +851,19 @@ export function contact(city,ground,eagle){
   }
   function fly(s,t,input,wind){
     const {p}=s
-    const floor=support(list,p.x,p.y,p.z)
+    s.waterHeight=ground.water?.(p.x,p.z)||0
+    const floor=max(ground.land?.(p.x,p.z)||0,support(list,p.x,p.y,p.z))
     if(s.instinct)prepare(s,t,input,floor,list,city.boats)
     if(s.instinct){
       rooms.read(s,input,t,eyes.terrain)
       focusInput(s,input,t,floor)
-      hawk.aim(s,input,t)
-      openTalons(s,input,t)
+      hawk.aim(s,s.fishHeld?{...input,snatch:false}:input,t)
+      if(port)port.reachDown(s,input,t)
+      else openTalons(s,input,t)
+      const count=eyes.terrain.length
+      if(city.plan?.sashes?.length)port?.braceShutters(s,city.plan.sashes,eyes.terrain)
       if(!s.slide&&!s.knock&&!s.wallChoice)readWall(s,t,input,floor,eyes.terrain)
+      eyes.terrain.length=count
     }
     if(s.waterRun)swim(s,t,input,list,dt)
     else{
@@ -914,7 +925,7 @@ export function contact(city,ground,eagle){
         f=min(f,test.at)
       }
     }
-    return f
+    return ground.lens?ground.lens(p,dx,dy,dz,r,f):f
   }
   function poseContact(s,t){
     flex.apply(s,eagle,list,t)
@@ -926,8 +937,10 @@ export function contact(city,ground,eagle){
     downstroke(s,rig,list,stir)
     if(s.waterDrive)shedWater(s,eagle.talons)
     if(s.target||s.carry)hawk.feet(s,eagle,t)
-    if(s.fishCatch||s.angling)takeFish(s,eagle,t)
+    if(port){
+      if(s.cast||s.fishHeld)port.fishFeet(s,eagle,lake,city)
+    }else if(s.fishCatch||s.angling)takeFish(s,eagle,t)
     if(s.brushCount!==before)s.speed=hypot(s.vx,s.vy,s.vz)
   }
-  return {gather,fly,ray,reset,list,rig,forecast,flex:poseContact}
+  return {gather,fly,ray,reset,list,rig,forecast,flex:poseContact,lintels:city.contacts?.lintels}
 }

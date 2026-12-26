@@ -5,6 +5,16 @@ import {clamp} from '../flight.js'
 const $=id=>document.getElementById(id)
 const movement=new Set(['KeyA','KeyD','KeyW','KeyS','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyQ','KeyE','ShiftLeft','ShiftRight'])
 
+export function sizeCanvas({gpu:{device},canvas,query},camera){
+    const s=Math.min(devicePixelRatio,1920/innerWidth,1250/innerHeight)
+    const limit=Math.min(8192,device.limits.maxTextureDimension2D)
+    const w=clamp(Number(query.get('width'))||2*Math.round(innerWidth*s/2),32,limit)
+    const h=clamp(Number(query.get('height'))||2*Math.round(innerHeight*s/2),18,limit)
+    if(canvas.width!==w)canvas.width=w
+    if(canvas.height!==h)canvas.height=h
+    camera.aspect=w/h
+  }
+
 // The camera, wing pose and scene are already at the same instant when the
 // player takes over. No hidden restart or second playback path for capture.
 export async function journey(session,{guide,view,flight,world,loads={}}){
@@ -63,15 +73,7 @@ export async function journey(session,{guide,view,flight,world,loads={}}){
   }
   function restart(){reset();if(!running)start()}
   function toggle(){if(running)pause();else start()}
-  function resize(){
-    const s=Math.min(devicePixelRatio,1920/innerWidth,1250/innerHeight)
-    const limit=Math.min(8192,device.limits.maxTextureDimension2D)
-    const w=clamp(Number(query.get('width'))||2*Math.round(innerWidth*s/2),32,limit)
-    const h=clamp(Number(query.get('height'))||2*Math.round(innerHeight*s/2),18,limit)
-    canvas.width=w
-    canvas.height=h
-    camera.aspect=w/h
-  }
+  const resize=()=>sizeCanvas(session,camera)
   function draw(at,options={}) {
     return view.draw(at,{...options,manual,state:manual?flight.state:undefined})
   }

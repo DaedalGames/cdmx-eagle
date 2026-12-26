@@ -122,8 +122,10 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
   const arm=chase(world)
   let camYaw,camPitch,camBank,viewPitch=null,relief=0,compress=0,orbit=0,look=0,near=0,remaining=0
   function reset(x=0,y=30,z=245,yaw=0,speed=18){
-    const base=ground.at(x,z,true)
-    y=Math.max(y,base+(base===1.6?1.96:base?.91:.236))
+    const base=ground.ceiling?ground.ceiling(x,y,z):ground.at(x,z,true)
+    const lowRoof=ground.ceiling&&instinct&&base>2.07&&y>=base+.398&&y<base+.56
+    const water=ground.water?.(x,z)??0
+    if(!lowRoof)y=Math.max(y,base+(base===water?.236:base===1.6?1.96:.91))
     if(!instinct&&y<3.2&&city.boats)y=Math.max(y,boatFloor(city.boats,x,z,speed,-sin(yaw),-cos(yaw)))
     Object.assign(state,{yaw,pitch:0,brake:0,bank:0,flap:0,tuck:0,skim:0,speed,altitude:y-base,turn:0,
       yawRate:0,glide:0,near:0,market:0,distance:0,elapsed:0,raceTime:undefined,
@@ -137,6 +139,7 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     world.reset(state)
     arm.reset()
     state.resumeEye=state.chaseMotion=null
+    state.reelArm=0
     remaining=0;gates.reset();camYaw=yaw;camPitch=-.193;camBank=orbit=look=near=relief=compress=0;viewPitch=null
     camera.fov=52
   }
@@ -383,7 +386,11 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
     look=damp(look,controls.tilt||0,10,dt)
     const head=camYaw+orbit+.0025*sin(time*1.78)+.0014*sin(time*3.12)
     const dip=clamp(camPitch+look+.0015*cos(time*2.76),-1.48,1.2)
-    const distance=(wide?6.65:soaring?3.96+.52*reveal:4.48)*(portrait?1+clamp(.58*(1.52-aspect),0,.62):Math.max(1,1.52/aspect))
+    let distance=(wide?6.65:soaring?3.96+.52*reveal:4.48)*(portrait?1+clamp(.58*(1.52-aspect),0,.62):Math.max(1,1.52/aspect))
+    // Keep the current camera distance when steering out of a guided pass.
+    if(tracking&&!first&&!wide&&state.reelArm&&state.elapsed<.54){
+      distance+=(state.reelArm-distance)*(1-smooth(0,.54,state.elapsed))
+    }
     const offset=(wide?.132:.139)+.017*fast
     state.heading=-yaw
     if(state.manual&&!guided){

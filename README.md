@@ -52,7 +52,7 @@ Run `npm test` to check the game logic. Run `npm run live` for the self-containe
 - [Game entry point](src/native/game.js) and [renderer](src/native/engine.js) use WebGPU and WGSL.
 - [City](scripts/scenery/), [character](scripts/people/), [eagle](scripts/raptor/), [terrain](scripts/valley/) and [lighting](scripts/lights/) tools build the world. They include experimental studies and offline tools with their own dependencies.
 - [Runtime assets](public/), [source art](art/) and [Blender study](art/Waterfront.blend) are included. Some source importers need the public data and versions listed in their notes.
-- [The prompts](prompts/) show how the project evolved. Other cities mentioned there are separate experiments.
+- [The prompts](prompts/) show how the project evolved. The [city pack guide](docs/cities.md) explains how the same game loads Venice, London and Rome when those packs are installed.
 
 ## License
 

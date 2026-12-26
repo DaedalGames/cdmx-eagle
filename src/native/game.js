@@ -28,7 +28,12 @@ import {glance} from './glance.js'
 import {stickAxis,skimAction,brakeAction,tuckAction} from './thumb.js'
 import {resumeFlight,resumeNeighbours} from './relaunch.js'
 
-startGame({cdmx: island, rome: async session => (await import('../levels/rome/index.js')).visit(session)})
+startGame({
+  cdmx:island,
+  venice:async session=>(await import('../levels/venice/visit.js')).visit(session),
+  london:async session=>(await import('../levels/london/visit.js')).visit(session),
+  rome:async session=>(await import('../levels/rome/index.js')).visit(session)
+})
 
 async function island(session){
 const {signal, listen, gpu, errors} = session
