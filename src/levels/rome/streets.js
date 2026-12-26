@@ -168,12 +168,14 @@ export async function streetPasses(g,stock,decode) {
       const pass=cmd.beginRenderPass({label:'Shadow '+i,colorAttachments:[],depthStencilAttachment:zbuf(sunlight[i].createView(),1),...timing.mark('shadow'+i)})
       if(i<2)draws.push(drawCity(pass,[sd0,sd1,sd2][i],sh[i]))
       if(i<2)people.push(cast.draw(i,pass,i===0?pass0:pass1,rig))
-      if(i!==1)wings(pass,i===0?eq0:eq2)
+      if(i!==1&&!opts.cityOnly)wings(pass,i===0?eq0:eq2)
       pass.end()
     }
     const out=pages
     const pass=cmd.beginRenderPass({label:'G-buffer',colorAttachments:out.colors.map(target),depthStencilAttachment:zbuf(out.depth.createView(),0),...timing.mark('opaque')})
-    draws.push(drawCity(pass,cityPipe,camera.matrix));people.push(cast.draw(2,pass,bodyPipe,rig));wings(pass,eaglePipe);pass.end()
+    draws.push(drawCity(pass,cityPipe,camera.matrix));people.push(cast.draw(2,pass,bodyPipe,rig))
+    if(!opts.cityOnly)wings(pass,eaglePipe)
+    pass.end()
     function fill(name,texture,pipe,group){
       const layer=cmd.beginRenderPass({label:name,colorAttachments:[target(texture.createView())],...timing.mark(name)})
       layer.setPipeline(pipe);layer.setBindGroup(0,group);layer.draw(3);layer.end()

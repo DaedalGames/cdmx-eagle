@@ -456,7 +456,12 @@ export function flight(city,ground,camera,eagle,{assisted=false,wind,instinct=fa
       camera.rotation.set(viewPitch,head,camBank,'YXZ')
     }
   }
-  return {state,reset,update,world,beat(){
+  return {state,reset,update,world,
+    placeRecorded(dt,time){
+      wristRoom=Infinity
+      pose(dt,time,true,false)
+    },
+    beat(){
     if(assisted)remaining=.53
     else if(!kick(state)){
       if(!instinct||!wallTap(state))flick(state)

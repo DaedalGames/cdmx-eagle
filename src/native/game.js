@@ -161,14 +161,14 @@ async function boot(){
  const debug=window.game={life,leaves,gpu,scene,camera,city,eagle,pilot,p,view,ground,nav,info:gpu.info,ready:false}
  const clock=focusClock()
  const look=glance(debug)
- function paint(dt,s=state,at=time,primary){
+ function paint(dt,s=state,at=time,primary,options){
    scene.reset()
    life.update(at,dt,camera,s,false,primary)
    scene.damage(s,camera.position,dt)
    flowers(s,camera)
    player(eagle,s.replay?[]:scene.gates)
    leaves.update(at,dt,s)
-   view.render(at,dt,s)
+   view.render(at,dt,s,options)
  }
  const replay=playback(debug,paint,nav.toast,practise)
 const custom=sites.length
@@ -598,7 +598,16 @@ function frame(now){
 pilot.update(.016,0,controls,false,0)
 paint(0)
 await device.queue.onSubmittedWorkDone()
-if(gpu.info.display==='buffer'){
+if(session.query.has('record')&&session.contentReader){
+  inspecting=true
+  const {recordedFlight}=await import('./recorded-flight.js')
+  const capture=await recordedFlight(session,debug,paint)
+  signal.throwIfAborted()
+  if(clockId)clearInterval(clockId)
+  debug.ready=true
+  splash.remove()
+  window.Eagle=capture
+}else if(gpu.info.display==='buffer'){
   if(clockId)clearInterval(clockId)
   debug.lab.halt()
   debug.ready=true

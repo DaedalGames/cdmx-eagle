@@ -524,7 +524,7 @@ async function buildRenderer(gpu,sceneReady){
     info.lightBuild={batches,ms:performance.now()-start}
   }
   await illuminate()
-  function render(time,dt,state){
+  function render(time,dt,state,options={}){
     const c=camera.position,p=state.p
     const jitter=controls.aa
     const W=image.color.width,H=image.color.height
@@ -724,6 +724,7 @@ async function buildRenderer(gpu,sceneReady){
     air.render(cmd,image,eye.header,waterLight,timers,controls.thermals)
     const linear=composite.draw(cmd,eye.header,image,controls,state,c)
     if(sensor){sensor.linear=linear;sensor.velocity=image.velocity}
+    options.after?.(cmd,gpu.context.getCurrentTexture())
     timers.resolve(cmd)
     device.queue.submit([cmd.finish()])
     timers.read()

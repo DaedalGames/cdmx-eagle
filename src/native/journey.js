@@ -22,6 +22,7 @@ export async function journey(session,{guide,view,flight,world,loads={}}){
   const {device,info}=gpu
   const {duration,route,rig,camera}=guide
   const probe=query.has('probe'),record=query.has('record')
+  const cityOnly=record&&query.get('subject')==='city'
   const clock=focusClock(),pad=flightPad()
   const deck=$('itinerary'),chapter=$('chapter'),button=$('depart')
   const now=()=>performance.now(),entered=now()
@@ -75,7 +76,8 @@ export async function journey(session,{guide,view,flight,world,loads={}}){
   function toggle(){if(running)pause();else start()}
   const resize=()=>sizeCanvas(session,camera)
   function draw(at,options={}) {
-    return view.draw(at,{...options,manual,state:manual?flight.state:undefined})
+    if(cityOnly)rig.root.visible=false
+    return view.draw(at,{...options,cityOnly,manual,state:manual?flight.state:undefined})
   }
   function tick(stamp) {
     if(record||document.hidden||!$('departures').hidden)return
